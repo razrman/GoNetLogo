@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthMenu, AuthScreens, claimWorkspace, ensureWorkspaces } from './AuthChrome'
 import { authControls, closePanel, freshSessionNavigation, leaveEndsSession, modelLocked, nextAuthView, preferredWorkspace, pushPanel, type AuthStatus, type AuthView } from './auth'
 import type { DragEvent, FormEvent } from 'react'
@@ -68,14 +68,11 @@ import {
 import { InfoView } from './InfoTab'
 import { LibraryBrowser } from './LibraryBrowser'
 import { parentFolder, readLastModelPath, writeLastModelPath } from './libraryMemory'
-import { WorldCanvas } from './WorldCanvas'
 import { readSeedOverride, rngSeedError, rngSeedForApply, seedControlState, writeSeedOverride } from './rngSeed'
+import { PopoutRoot, PopoutSlot } from './PopoutView'
 import { bindSessionEnd, bindSessionHeartbeat, clearStoredSession, postSessionEnd, postSessionHeartbeat, presentCreateSessionError, readStoredSession, sessionMark, writeStoredSession } from './sessionLife'
 import { worldGeometryChanged, worldSizeLockedMessage } from './runLock'
 
-// three.js is only needed for 3D worlds, so it loads in its own chunk the
-// first time one is shown. 2D models never fetch it.
-const WorldView3D = lazy(() => import('./WorldView3D'))
 import { PlotCard, absorbPlots, type PlotSeries } from './PlotWidget'
 import { HSplit, VSplit, commandStorageKey, sidebarStorageKey, useStoredSize } from './split'
 import { GridControl, InterfaceCanvas, LayoutToggle } from './InterfaceCanvas'
@@ -965,15 +962,7 @@ export function App() {
     setWidgetError(settled.error)
     if (settled.error) setBanner(settled.error)
   }
-  const worldView = booting && !frame ? (
-    <div className="loading">Opening the forest fire…</div>
-  ) : frame && (frame.world.depth ?? 1) > 1 ? (
-    <Suspense fallback={<WorldCanvas world={frame.world} />}>
-      <WorldView3D world={frame.world} />
-    </Suspense>
-  ) : (
-    <WorldCanvas world={frame?.world ?? null} />
-  )
+  const viewPending = booting && !frame ? <div className="loading">Opening the forest fire…</div> : null
   const viewMeta = frame
     ? `${frame.world.width} × ${frame.world.height}${(frame.world.depth ?? 1) > 1 ? ` × ${frame.world.depth}` : ''} patches · patch size ${frame.world.patchSize} · wrap ${frame.world.wrapX ? 'x' : '–'}${frame.world.wrapY ? ' y' : ''}`
     : modelName
@@ -1003,6 +992,7 @@ export function App() {
   const showPanel = (next: AuthView) => setHistory((stack) => pushPanel(stack, next))
   const hidePanel = () => setHistory((stack) => closePanel(stack))
   return (
+    <PopoutRoot world={frame?.world ?? null}>
     <div className="app">
       <header className="topbar">
         <div className="topbar-left">
@@ -1336,7 +1326,7 @@ export function App() {
                   view={viewBox}
                   dropping={dropping}
                   grid={grid}
-                  world={worldView}
+                  world={<PopoutSlot pending={viewPending} />}
                   items={widgets.map((w) => ({
                     key: `${modelName}-${w.index}`,
                     box: { x: w.x, y: w.y, w: w.width, h: w.height },
@@ -1400,7 +1390,7 @@ export function App() {
                       </div>
                     </div>
                     <div className="canvas-wrap">
-                      {worldView}
+                      <PopoutSlot pending={viewPending} />
                       {dropping && <div className="drop-hint">Drop a .nlogo, .nlogox, .nlogo3d, or .nlogox3d file</div>}
                     </div>
                     <div className="view-meta">{viewMeta}</div>
@@ -1525,6 +1515,7 @@ export function App() {
         </div>
       )}
     </div>
+    </PopoutRoot>
   )
 }
 
