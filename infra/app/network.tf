@@ -67,7 +67,8 @@ resource "aws_route_table_association" "public" {
 
 # Inline egress replaces the default allow-all rule. The load balancer
 # does not reference the task group, so the two groups are not a cycle.
-# The task group is what limits port 8080 to the load balancer.
+# The task group limits port 8080 to the load balancer and, when
+# peer_openvpn is on, to VPN clients from the default VPC.
 resource "aws_security_group" "alb" {
   name                   = "gonetlogo-alb"
   description            = "Load balancer. Ingress is allowed_cidrs on 80 and 443."
@@ -119,6 +120,21 @@ resource "aws_security_group" "task" {
     to_port         = local.container_port
     protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
+  }
+
+  # OpenVPN clients reach the container directly over the peering. The
+  # VPN server masquerades client traffic, so it arrives from the default
+  # VPC (172.31.0.0/16). Inline like the rule above, so Terraform owns
+  # every rule on this group.
+  dynamic "ingress" {
+    for_each = var.peer_openvpn ? [data.aws_vpc.default[0].cidr_block] : []
+    content {
+      description = "OpenVPN clients over the peering to the container"
+      from_port   = local.container_port
+      to_port     = local.container_port
+      protocol    = "tcp"
+      cidr_blocks = [ingress.value]
+    }
   }
 
   # Public address, no NAT. ECR, CloudWatch Logs, and ECS are HTTPS.
