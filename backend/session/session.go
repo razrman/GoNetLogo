@@ -958,6 +958,16 @@ func (s *Session) SetCode(code string) error {
 		s.broadcastLocked()
 		return err
 	}
+	next, err := nl.ReplaceModelCode(s.modelSource, code)
+	if err != nil {
+		return err
+	}
+	s.modelSource = next
+	if s.uploadPath != "" {
+		if err := os.WriteFile(s.uploadPath, []byte(next), 0o600); err != nil {
+			slog.Warn("session storage", "session", s.id, "err", err)
+		}
+	}
 	s.installLocked(s.modelName, s.model, vm)
 	s.broadcastLocked()
 	return nil
@@ -1585,6 +1595,54 @@ func (s *Session) ModelSource() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.modelSource
+}
+
+// ModelFile is the downloadable model: the last applied code, the current
+// widgets and view, and the info tab, in the format the model was loaded as.
+// Code that was typed but not applied is not included.
+func (s *Session) ModelFile() (ModelFile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.model == nil || s.modelSource == "" {
+		return ModelFile{}, fmt.Errorf("no model is loaded")
+	}
+	return ModelFile{
+		Filename: downloadFilename(s.modelName, s.model.Is3D, nl.ModelTextIsXML(s.modelSource)),
+		Source:   s.modelSource,
+	}, nil
+}
+
+// ModelFile is one model the browser can save.
+type ModelFile struct {
+	Filename string
+	Source   string
+}
+
+func downloadFilename(modelName string, is3D, xml bool) string {
+	name := strings.ReplaceAll(modelName, "\\", "/")
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.TrimSpace(name)
+	lower := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(lower, ".nlogox3d"), strings.HasSuffix(lower, ".nlogo3d"),
+		strings.HasSuffix(lower, ".nlogox"), strings.HasSuffix(lower, ".nlogo"):
+		return name
+	}
+	if name == "" || name == "." {
+		name = "model"
+	}
+	switch {
+	case xml && is3D:
+		return name + ".nlogox3d"
+	case xml:
+		return name + ".nlogox"
+	case is3D:
+		return name + ".nlogo3d"
+	default:
+		return name + ".nlogo"
+	}
 }
 
 // SetFrameRate sets the publish cap. Values outside 1..120 are clamped.

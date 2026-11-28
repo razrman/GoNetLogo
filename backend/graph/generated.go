@@ -164,6 +164,11 @@ type ComplexityRoot struct {
 		Z2     func(childComplexity int) int
 	}
 
+	ModelFile struct {
+		Filename func(childComplexity int) int
+		Source   func(childComplexity int) int
+	}
+
 	Mutation struct {
 		CreateSession   func(childComplexity int, model string) int
 		GenerateRngSeed func(childComplexity int, sessionID string) int
@@ -243,6 +248,7 @@ type ComplexityRoot struct {
 
 	Query struct {
 		Library       func(childComplexity int, path *string) int
+		ModelFile     func(childComplexity int, sessionID string) int
 		Models        func(childComplexity int) int
 		Session       func(childComplexity int, id string) int
 		WidgetYaml    func(childComplexity int, sessionID string) int
@@ -448,6 +454,7 @@ type QueryResolver interface {
 	WorldSettings(ctx context.Context, sessionID string) (*model.WorldSettings, error)
 	Library(ctx context.Context, path *string) (*model.LibraryListing, error)
 	WidgetYaml(ctx context.Context, sessionID string) (string, error)
+	ModelFile(ctx context.Context, sessionID string) (*model.ModelFile, error)
 }
 type SubscriptionResolver interface {
 	Frames(ctx context.Context, sessionID string) (<-chan *model.Frame, error)
@@ -1046,6 +1053,20 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.Link.Z2(childComplexity), true
 
+	case "ModelFile.filename":
+		if e.complexity.ModelFile.Filename == nil {
+			break
+		}
+
+		return e.complexity.ModelFile.Filename(childComplexity), true
+
+	case "ModelFile.source":
+		if e.complexity.ModelFile.Source == nil {
+			break
+		}
+
+		return e.complexity.ModelFile.Source(childComplexity), true
+
 	case "Mutation.createSession":
 		if e.complexity.Mutation.CreateSession == nil {
 			break
@@ -1595,6 +1616,18 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.Query.Library(childComplexity, args["path"].(*string)), true
+
+	case "Query.modelFile":
+		if e.complexity.Query.ModelFile == nil {
+			break
+		}
+
+		args, err := ec.field_Query_modelFile_args(context.TODO(), rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.ModelFile(childComplexity, args["sessionId"].(string)), true
 
 	case "Query.models":
 		if e.complexity.Query.Models == nil {
@@ -2733,6 +2766,20 @@ type Query {
   The model's widgets follow, in model order.
   """
   widgetYaml(sessionId: ID!): String!
+  """
+  The model file to download. It is the format the model was loaded as,
+  with the last applied code, the current widgets and view, and the info
+  tab. Code typed in the editor but not applied is not included.
+  """
+  modelFile(sessionId: ID!): ModelFile!
+}
+
+"""A model file the browser can save."""
+type ModelFile {
+  """File name, including .nlogo, .nlogox, .nlogo3d, or .nlogox3d."""
+  filename: String!
+  """Full model text."""
+  source: String!
 }
 
 type LibraryEntry {
@@ -4150,6 +4197,21 @@ func (ec *executionContext) field_Query_library_args(ctx context.Context, rawArg
 		}
 	}
 	args["path"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_modelFile_args(ctx context.Context, rawArgs map[string]interface{}) (map[string]interface{}, error) {
+	var err error
+	args := map[string]interface{}{}
+	var arg0 string
+	if tmp, ok := rawArgs["sessionId"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sessionId"))
+		arg0, err = ec.unmarshalNID2string(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["sessionId"] = arg0
 	return args, nil
 }
 
@@ -8094,6 +8156,94 @@ func (ec *executionContext) fieldContext_Link_b(_ context.Context, field graphql
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ModelFile_filename(ctx context.Context, field graphql.CollectedField, obj *model.ModelFile) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ModelFile_filename(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Filename, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ModelFile_filename(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelFile",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ModelFile_source(ctx context.Context, field graphql.CollectedField, obj *model.ModelFile) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ModelFile_source(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Source, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ModelFile_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ModelFile",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
 		},
 	}
 	return fc, nil
@@ -12329,6 +12479,67 @@ func (ec *executionContext) fieldContext_Query_widgetYaml(ctx context.Context, f
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_widgetYaml_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_modelFile(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_modelFile(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().ModelFile(rctx, fc.Args["sessionId"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.ModelFile)
+	fc.Result = res
+	return ec.marshalNModelFile2ᚖgonetlogoᚋbackendᚋgraphᚋmodelᚐModelFile(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_modelFile(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "filename":
+				return ec.fieldContext_ModelFile_filename(ctx, field)
+			case "source":
+				return ec.fieldContext_ModelFile_source(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type ModelFile", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_modelFile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -21311,6 +21522,50 @@ func (ec *executionContext) _Link(ctx context.Context, sel ast.SelectionSet, obj
 	return out
 }
 
+var modelFileImplementors = []string{"ModelFile"}
+
+func (ec *executionContext) _ModelFile(ctx context.Context, sel ast.SelectionSet, obj *model.ModelFile) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, modelFileImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ModelFile")
+		case "filename":
+			out.Values[i] = ec._ModelFile_filename(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "source":
+			out.Values[i] = ec._ModelFile_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var mutationImplementors = []string{"Mutation"}
 
 func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet) graphql.Marshaler {
@@ -21982,6 +22237,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_widgetYaml(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "modelFile":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_modelFile(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -23766,6 +24043,20 @@ func (ec *executionContext) marshalNLink2ᚕgonetlogoᚋbackendᚋgraphᚋmodel�
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalNModelFile2gonetlogoᚋbackendᚋgraphᚋmodelᚐModelFile(ctx context.Context, sel ast.SelectionSet, v model.ModelFile) graphql.Marshaler {
+	return ec._ModelFile(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNModelFile2ᚖgonetlogoᚋbackendᚋgraphᚋmodelᚐModelFile(ctx context.Context, sel ast.SelectionSet, v *model.ModelFile) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ModelFile(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNPlotPenDelta2gonetlogoᚋbackendᚋgraphᚋmodelᚐPlotPenDelta(ctx context.Context, sel ast.SelectionSet, v model.PlotPenDelta) graphql.Marshaler {
