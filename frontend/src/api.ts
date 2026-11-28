@@ -66,7 +66,10 @@ const ws = createWS({
 export async function graphqlFetch(input: RequestInfo | URL, init?: RequestInit) {
   let res: Response
   try {
-    res = await fetch(input, { credentials: 'same-origin', ...init })
+    // cache: no-store is after init so a caller cannot turn caching back on.
+    // Widget YAML is read again after an edit. A cached GET of that query
+    // is the document from model load, and Arrange would save it back.
+    res = await fetch(input, { credentials: 'same-origin', ...init, cache: 'no-store' })
   } catch {
     reportConnection(false)
     throw new Error('Server disconnected')
@@ -86,6 +89,10 @@ export async function graphqlFetch(input: RequestInfo | URL, init?: RequestInit)
 export const client = new Client({
   url: '/graphql',
   fetch: graphqlFetch,
+  // The default sends short queries as GET. The URL does not change when
+  // the widgets do, so the browser can answer Arrange with the first
+  // response, the one from model load.
+  preferGetMethod: false,
   exchanges: [
     cacheExchange,
     subscriptionExchange({

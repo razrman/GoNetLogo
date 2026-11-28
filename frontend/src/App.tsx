@@ -992,6 +992,8 @@ export function App() {
       setBanner((loaded.error?.message ?? 'Could not read the widgets').replace(/^\[GraphQL\]\s*/i, '').trim())
       return
     }
+    // loaded is the server's current document, not the copy from model
+    // load. Arranging that older copy puts the original settings back.
     const written = arrangeWidgetDocument(loaded.data.widgetYaml, grid)
     if (written.error) {
       setBanner(written.error)
