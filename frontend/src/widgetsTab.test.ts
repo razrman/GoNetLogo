@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mainTabLabel, visibleMainTabs } from './dynamics.ts'
-import { presentWidgetError, settleWidgetApply, settleWidgetYAML, widgetsApplyEnabled, widgetsLockedMessage } from './widgetsTab.ts'
+import {
+  acceptWidgetYAML,
+  beginWidgetFetch,
+  noteDraftApplied,
+  noteDraftTyped,
+  noteGridChange,
+  noteTabSwitch,
+  presentWidgetError,
+  settleWidgetApply,
+  settleWidgetYAML,
+  widgetsApplyEnabled,
+  widgetsLockedMessage,
+} from './widgetsTab.ts'
 
 test('Widgets sits next to Code', () => {
   assert.deepEqual(visibleMainTabs(false).map(mainTabLabel), ['Interface', 'World', 'Info', 'Code', 'Widgets'])
@@ -42,6 +54,31 @@ test('a parse error keeps the draft and quotes the line', () => {
   assert.equal(rejected.widgetText, draft)
   assert.match(presentWidgetError(rejected.error!, draft), /view has an empty world/)
   assert.match(presentWidgetError(rejected.error!, draft), /1 \| GRAPHICS-WINDOW/)
+})
+
+test('an applied edit survives arrange, a grid change, and a tab switch', () => {
+  let generation = 0
+  const first = beginWidgetFetch(generation)
+  generation = first
+  let state = noteDraftTyped('edited x')
+  state = noteDraftApplied('applied x')
+  const arrangedFetch = beginWidgetFetch(generation)
+  generation = arrangedFetch
+  state = acceptWidgetYAML(state, first, generation, 'original')
+  assert.equal(state.text, 'applied x')
+  state = noteDraftApplied('arranged')
+  state = acceptWidgetYAML(state, arrangedFetch, generation, 'arranged')
+  assert.equal(state.text, 'arranged')
+  state = noteGridChange(state)
+  state = noteTabSwitch(state)
+  assert.equal(state.text, 'arranged')
+  assert.equal(state.dirty, false)
+  state = noteDraftTyped('still typing')
+  const later = beginWidgetFetch(generation)
+  generation = later
+  state = acceptWidgetYAML(state, later, generation, 'arranged')
+  assert.equal(state.text, 'still typing')
+  assert.equal(state.dirty, true)
 })
 
 test('a successful apply keeps the edited interface text', () => {
