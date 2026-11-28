@@ -344,6 +344,19 @@ func (r *queryResolver) WidgetYaml(ctx context.Context, sessionID string) (strin
 	return s.WidgetYAML()
 }
 
+// ModelFile is the resolver for the modelFile field.
+func (r *queryResolver) ModelFile(ctx context.Context, sessionID string) (*model.ModelFile, error) {
+	s, err := r.session(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	file, err := s.ModelFile()
+	if err != nil {
+		return nil, err
+	}
+	return &model.ModelFile{Filename: file.Filename, Source: file.Source}, nil
+}
+
 // Frames is the resolver for the frames field.
 func (r *subscriptionResolver) Frames(ctx context.Context, sessionID string) (<-chan *model.Frame, error) {
 	// Attach ties this websocket subscription to the session. The matching

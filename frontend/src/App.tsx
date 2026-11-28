@@ -135,6 +135,7 @@ export function App() {
   const [modelName, setModelName] = useState('fire.nlogo')
   const [procedures, setProcedures] = useState<string[]>([])
   const [code, setCode] = useState('')
+  const appliedCode = useRef('')
   const [widgetText, setWidgetText] = useState('')
   const [widgetDraft, setWidgetDraft] = useState('')
   const widgetDirty = useRef(false)
@@ -281,6 +282,7 @@ export function App() {
     const adopt = (info: SessionInfo) => {
       setSessionId(info.id)
       setModelName(info.modelName)
+      appliedCode.current = info.code
       setCode(info.code)
       setWidgetText(info.widgetText ?? '')
       setWidgetError(null)
@@ -418,6 +420,7 @@ export function App() {
     }
     const info = res.data.loadModel
     setModelName(info.modelName)
+    appliedCode.current = info.code
     setCode(info.code)
     setWidgetText(info.widgetText ?? '')
     widgetDirty.current = false
@@ -548,8 +551,40 @@ export function App() {
     }
     const message = res.data?.setCode.error
     setCompileError(message ? presentCompileError(message, code) : null)
+    if (res.data?.setCode.ok) appliedCode.current = code
     const nextProcedures = res.data?.setCode.session?.procedures
     if (res.data?.setCode.ok && nextProcedures) setProcedures(nextProcedures)
+  }
+
+  async function downloadModel() {
+    if (!sessionId) return
+    if (code !== appliedCode.current) {
+      const proceed = window.confirm('The Code tab has edits that have not been applied. The file will contain the last applied code.')
+      if (!proceed) return
+    }
+    const res = await fetch('/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      cache: 'no-store',
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        query: 'query ModelFile($id: ID!) { modelFile(sessionId: $id) { filename source } }',
+        variables: { id: sessionId },
+      }),
+    })
+    const body = await res.json() as { data?: { modelFile?: { filename: string; source: string } }; errors?: { message: string }[] }
+    const file = body.data?.modelFile
+    if (!res.ok || !file) {
+      const message = body.errors?.[0]?.message ?? 'Could not download the model'
+      if (!reportDisconnect(message)) setBanner(message)
+      return
+    }
+    const blob = new Blob([file.source], { type: 'text/plain;charset=utf-8' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = file.filename
+    link.click()
+    URL.revokeObjectURL(link.href)
   }
 
   function rememberDynamics(next: SystemDynamics | null) {
@@ -593,6 +628,7 @@ export function App() {
     }
     const info = res.data.loadModelSource
     setModelName(info.modelName)
+    appliedCode.current = info.code
     setCode(info.code)
     setWidgetText(info.widgetText ?? '')
     widgetDirty.current = false
@@ -681,6 +717,7 @@ export function App() {
 
   function applyOpenedModel(info: SessionInfo) {
     setModelName(info.modelName)
+    appliedCode.current = info.code
     setCode(info.code)
     setWidgetText(info.widgetText ?? '')
     widgetDirty.current = false
@@ -1044,6 +1081,15 @@ export function App() {
             onClick={() => void openLibrary()}
           >
             Open model…
+          </button>
+          <button
+            className="open-model"
+            type="button"
+            disabled={!sessionId}
+            title="Save the model, including applied code, widgets, the view, and the info tab"
+            onClick={() => void downloadModel()}
+          >
+            Download
           </button>
           <input
             ref={fileRef}

@@ -21,6 +21,20 @@ type Query {
   The model's widgets follow, in model order.
   """
   widgetYaml(sessionId: ID!): String!
+  """
+  The model file to download. It is the format the model was loaded as,
+  with the last applied code, the current widgets and view, and the info
+  tab. Code typed in the editor but not applied is not included.
+  """
+  modelFile(sessionId: ID!): ModelFile!
+}
+
+"""A model file the browser can save."""
+type ModelFile {
+  """File name, including .nlogo, .nlogox, .nlogo3d, or .nlogox3d."""
+  filename: String!
+  """Full model text."""
+  source: String!
 }
 
 type LibraryEntry {

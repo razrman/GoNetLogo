@@ -194,6 +194,56 @@ func parseModelFormat(name, content string) (*FileModel, error) {
 	return &FileModel{Name: name, Code: content, View: DefaultView()}, nil
 }
 
+// ReplaceModelCode writes code into a model file and leaves the widgets,
+// info, and shapes as they are. Classic files keep the section separator
+// layout. XML files keep the code element and store the text as CDATA.
+func ReplaceModelCode(source, code string) (string, error) {
+	if strings.TrimSpace(source) == "" {
+		return "", fmt.Errorf("model is empty")
+	}
+	if ModelTextIsXML(source) || strings.Contains(source, "<code") {
+		return replaceXMLCode(source, code)
+	}
+	return replaceClassicCode(source, code)
+}
+
+func replaceClassicCode(source, code string) (string, error) {
+	nl := "\n"
+	if strings.Contains(source, "\r\n") {
+		nl = "\r\n"
+	}
+	norm := strings.ReplaceAll(source, "\r\n", "\n")
+	parts := strings.Split(norm, sectionSep)
+	if len(parts) < 2 {
+		return "", fmt.Errorf("model has no widget section")
+	}
+	parts[0] = code
+	out := strings.Join(parts, sectionSep)
+	if nl == "\r\n" {
+		out = strings.ReplaceAll(out, "\n", "\r\n")
+	}
+	return out, nil
+}
+
+var xmlCodeOpen = regexp.MustCompile(`(?i)<code\b[^>]*>`)
+
+func replaceXMLCode(source, code string) (string, error) {
+	loc := xmlCodeOpen.FindStringIndex(source)
+	if loc == nil {
+		return "", fmt.Errorf("model has no code")
+	}
+	rest := source[loc[1]:]
+	closeRel := strings.Index(strings.ToLower(rest), "</code>")
+	if closeRel < 0 {
+		return "", fmt.Errorf("model has no code")
+	}
+	body := code
+	if strings.Contains(body, "]]>") {
+		body = strings.ReplaceAll(body, "]]>", "]]]]><![CDATA[>")
+	}
+	return source[:loc[1]] + "<![CDATA[" + body + "]]>" + rest[closeRel:], nil
+}
+
 func modelExt(name string) string {
 	name = strings.ReplaceAll(name, "\\", "/")
 	if i := strings.LastIndex(name, "/"); i >= 0 {
