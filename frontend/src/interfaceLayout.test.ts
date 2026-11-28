@@ -4,6 +4,8 @@ import {
   arrangeWidgetDocument,
   autoArrange,
   geometryUsable,
+  gridDotCenter,
+  gridDotPaint,
   interfaceBreakpoint,
   layoutPaneWidth,
   layoutScale,
@@ -14,7 +16,9 @@ import {
   readableFontPx,
   resolveLayout,
   snapBox,
+  snapViewBox,
   snapWidgetYAML,
+  viewOuterLength,
   type Box,
 } from './interfaceLayout.ts'
 
@@ -165,8 +169,77 @@ test('auto arrange packs controls on the grid without overlaps', () => {
     '  height: 40',
     '',
   ].join('\n')
-  const written = arrangeWidgetDocument(doc, widgets, world, 10)
+  const written = arrangeWidgetDocument(doc, 10)
   assert.equal(written.error, null)
   assert.match(written.text, /kind: view[\s\S]*?width: \d+/)
   assert.doesNotMatch(written.text, /x: 400/)
+})
+
+test('the view box and the grid dots share one coordinate space', () => {
+  // 25×25 patches at size 12, plus the 12px frame stored on the widget.
+  assert.equal(viewOuterLength(312, 25, 12), 312)
+  assert.equal(viewOuterLength(0, 25, 12), 300)
+  // 25×25 patches at size 10, plus the 6×26 frame of a 3D view.
+  assert.equal(viewOuterLength(256, 25, 10), 256)
+  assert.equal(viewOuterLength(276, 25, 10), 276)
+  const flat = snapViewBox({ x: 17, y: 11, w: 312, h: 312 }, 10, { patchesW: 25, patchesH: 25, patchSize: 12 })
+  const solid = snapViewBox({ x: 3, y: 7, w: 256, h: 276 }, 10, { patchesW: 25, patchesH: 25, patchSize: 10 })
+  for (const box of [flat, solid]) {
+    assert.equal(box.x % 10, 0)
+    assert.equal(box.y % 10, 0)
+    assert.equal(box.w % 10, 0)
+    assert.equal(box.h % 10, 0)
+    assert.ok(box.w >= 80 && box.h >= 80)
+  }
+  assert.equal(flat.w, 310)
+  assert.equal(solid.w, 260)
+  assert.equal(solid.h, 280)
+  const scale = 1.5
+  const dots = gridDotPaint(0, 0, 10, scale)
+  assert.ok(dots)
+  const step = 10 * scale
+  for (const box of [flat, solid]) {
+    for (const edge of [box.x, box.x + box.w]) {
+      const px = edge * scale
+      assert.equal((px - gridDotCenter(dots!, 0, 'x')) % step, 0)
+    }
+    for (const edge of [box.y, box.y + box.h]) {
+      const px = edge * scale
+      assert.equal((px - gridDotCenter(dots!, 0, 'y')) % step, 0)
+    }
+  }
+  const shifted = placeInterface({ x: 0, y: 0, w: 100, h: 100 }, [{ x: -30, y: 10, w: 20, h: 20 }])
+  const moved = gridDotPaint(shifted.originX, shifted.originY, 10, 2)
+  assert.ok(moved)
+  // Model x = 0 is five pixels in from an origin of -30? origin is -30,
+  // and 0 is three steps of 10 from -30. The dot for that line is the
+  // sheet position of model coordinate 0.
+  assert.equal(gridDotCenter(moved!, 3, 'x'), (0 - shifted.originX) * 2)
+})
+
+test('arrange reads the document, including an edit, and snaps the view', () => {
+  const doc = [
+    '- kind: view',
+    '  x: 0',
+    '  y: 0',
+    '  width: 256',
+    '  height: 276',
+    '  patchSize: 10',
+    '  minPxcor: -12',
+    '  maxPxcor: 12',
+    '  minPycor: -12',
+    '  maxPycor: 12',
+    '- kind: button',
+    '  x: 40',
+    '  y: 67',
+    '  width: 87',
+    '  height: 33',
+    '',
+  ].join('\n')
+  const written = arrangeWidgetDocument(doc, 10)
+  assert.equal(written.error, null)
+  assert.match(written.text, /width: 260\n/)
+  assert.match(written.text, /height: 280\n/)
+  assert.doesNotMatch(written.text, /x: 40\n/)
+  assert.match(written.text, /minPxcor: -12\n/)
 })

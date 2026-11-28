@@ -20,6 +20,37 @@ export function presentWidgetError(message: string, source: string): string {
   return `${cleaned}\n${String(n).padStart(4, ' ')} | ${text}`
 }
 
+export type WidgetDraft = { text: string; dirty: boolean }
+
+// acceptWidgetYAML keeps a draft only when the user has typed since the
+// last server copy, and only for the fetch that is still current. A tab
+// switch does not come through here.
+export function acceptWidgetYAML(state: WidgetDraft, generation: number, current: number, server: string): WidgetDraft {
+  if (generation !== current) return state
+  if (state.dirty) return state
+  return { text: server, dirty: false }
+}
+
+export function noteDraftTyped(text: string): WidgetDraft {
+  return { text, dirty: true }
+}
+
+export function noteDraftApplied(server: string): WidgetDraft {
+  return { text: server, dirty: false }
+}
+
+export function noteGridChange(state: WidgetDraft): WidgetDraft {
+  return state
+}
+
+export function noteTabSwitch(state: WidgetDraft): WidgetDraft {
+  return state
+}
+
+export function beginWidgetFetch(generation: number): number {
+  return generation + 1
+}
+
 // settleWidgetYAML keeps the user's text when the server rejects it.
 export function settleWidgetYAML(
   draft: string,

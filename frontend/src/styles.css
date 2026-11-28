@@ -641,6 +641,7 @@ body.pane-row, body.pane-row * { cursor: row-resize !important; }
   min-height: 0;
   max-height: 100%;
   overflow: hidden;
+  border: 0;
 }
 
 .iface-view .world3d {
