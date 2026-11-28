@@ -175,6 +175,61 @@ test('auto arrange packs controls on the grid without overlaps', () => {
   assert.doesNotMatch(written.text, /x: 400/)
 })
 
+function withoutBoxes(text: string) {
+  return text.replace(/^([ \t]*)(x|y|width|height):[ \t]*.*$/gm, '$1$2: _')
+}
+
+test('arrange rewrites the edited document, not the one from model load', () => {
+  const loaded = [
+    '- kind: view',
+    '  x: 280',
+    '  y: 10',
+    '  width: 312',
+    '  height: 312',
+    '  patchSize: 12',
+    '  minPxcor: -12',
+    '  maxPxcor: 12',
+    '  minPycor: -12',
+    '  maxPycor: 12',
+    '- kind: button',
+    '  display: setup',
+    '  x: 16',
+    '  y: 20',
+    '  width: 94',
+    '  height: 33',
+    '- kind: slider',
+    '  display: density',
+    '  variable: density',
+    '  min: 0',
+    '  max: 100',
+    '  value: 60',
+    '  step: 1',
+    '  x: 16',
+    '  y: 70',
+    '  width: 234',
+    '  height: 33',
+    '',
+  ].join('\n')
+  const edited = loaded
+    .replace('display: setup\n', 'display: Setup world\n')
+    .replace('min: 0\n', 'min: 5\n')
+    .replace('max: 100\n', 'max: 80\n')
+    .replace('x: 16\n', 'x: 40\n')
+  const fromLoad = arrangeWidgetDocument(loaded, 10)
+  const fromEdit = arrangeWidgetDocument(edited, 10)
+  assert.equal(fromLoad.error, null)
+  assert.equal(fromEdit.error, null)
+  assert.match(fromLoad.text, /display: setup\n/)
+  assert.match(fromLoad.text, /max: 100\n/)
+  assert.match(fromEdit.text, /display: Setup world\n/)
+  assert.match(fromEdit.text, /min: 5\n/)
+  assert.match(fromEdit.text, /max: 80\n/)
+  assert.doesNotMatch(fromEdit.text, /display: setup\n/)
+  assert.doesNotMatch(fromEdit.text, /max: 100\n/)
+  assert.equal(withoutBoxes(fromEdit.text), withoutBoxes(edited))
+  assert.notEqual(fromEdit.text, edited)
+})
+
 test('the view box and the grid dots share one coordinate space', () => {
   // 25×25 patches at size 12, plus the 12px frame stored on the widget.
   assert.equal(viewOuterLength(312, 25, 12), 312)

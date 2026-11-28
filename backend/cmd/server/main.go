@@ -223,7 +223,16 @@ func newHandler(store *session.Store, pol originPolicy) http.Handler {
 	}
 	logGraphQL(srv)
 	adoptSignedInModel(srv, store)
-	return srv
+	return noStore(srv)
+}
+
+// noStore keeps GraphQL responses out of HTTP caches. A cached GET of
+// widgetYaml is the document from when the model was loaded.
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // mountUI registers the web app and, outside production mode, the GraphQL

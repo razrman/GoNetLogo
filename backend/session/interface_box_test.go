@@ -138,6 +138,65 @@ func TestWorldResizeStaysAfterAViewPositionEdit(t *testing.T) {
 	}
 }
 
+func TestArrangeKeepsNonPositionEdits(t *testing.T) {
+	s := newSession()
+	defer s.Close()
+	if err := s.LoadModel("fire.nlogo"); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := s.WidgetYAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := spec
+	for _, pair := range [][2]string{
+		{"display: setup\n", "display: Setup world\n"},
+		{"min: 0\n", "min: 5\n"},
+		{"max: 100\n", "max: 80\n"},
+		{"x: 16\n", "x: 40\n"},
+	} {
+		if !strings.Contains(edited, pair[0]) {
+			t.Fatalf("model yaml has no %q", pair[0])
+		}
+		edited = strings.Replace(edited, pair[0], pair[1], 1)
+	}
+	if _, err := s.SetWidgetYAML(edited); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.WidgetYAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(current, "display: Setup world\n") || !strings.Contains(current, "min: 5\n") || !strings.Contains(current, "max: 80\n") || !strings.Contains(current, "x: 40\n") {
+		t.Fatalf("apply did not keep the edit:\n%s", current)
+	}
+	// Arrange sends the whole current document back with new positions.
+	// A save of the model-load document would put setup, min 0, and max 100 back.
+	arranged := strings.Replace(current, "x: 40\n", "x: 80\n", 1)
+	arranged = strings.Replace(arranged, "y: 20\n", "y: 30\n", 1)
+	arranged = strings.Replace(arranged, "width: 94\n", "width: 100\n", 1)
+	got, err := s.SetWidgetYAML(arranged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "display: Setup world\n") || !strings.Contains(got, "min: 5\n") || !strings.Contains(got, "max: 80\n") {
+		t.Fatalf("arrange restored the original widget settings:\n%s", got)
+	}
+	if strings.Contains(got, "display: setup\n") || strings.Contains(got, "max: 100\n") {
+		t.Fatalf("arrange put the load-time settings back:\n%s", got)
+	}
+	if !strings.Contains(got, "x: 80\n") || !strings.Contains(got, "y: 30\n") || !strings.Contains(got, "width: 100\n") {
+		t.Fatalf("arrange did not keep the new positions:\n%s", got)
+	}
+	again, err := s.WidgetYAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(again, "display: Setup world\n") || !strings.Contains(again, "max: 80\n") || !strings.Contains(again, "min: 5\n") {
+		t.Fatalf("reread lost the edits:\n%s", again)
+	}
+}
+
 func TestSetWidgetYAMLAfterModelSwitchKeepsTheNewWidgets(t *testing.T) {
 	s := newSession()
 	defer s.Close()
