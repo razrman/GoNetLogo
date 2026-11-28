@@ -230,6 +230,38 @@ test('arrange rewrites the edited document, not the one from model load', () => 
   assert.notEqual(fromEdit.text, edited)
 })
 
+test('arrange keeps an edited view size instead of the patch grid or the sheet cap', () => {
+  const doc = [
+    '- kind: view',
+    '  x: 280',
+    '  y: 10',
+    '  width: 500',
+    '  height: 420',
+    '  patchSize: 12',
+    '  minPxcor: -12',
+    '  maxPxcor: 12',
+    '  minPycor: -12',
+    '  maxPycor: 12',
+    '- kind: button',
+    '  display: setup',
+    '  x: 16',
+    '  y: 20',
+    '  width: 94',
+    '  height: 33',
+    '',
+  ].join('\n')
+  const written = arrangeWidgetDocument(doc, 10)
+  assert.equal(written.error, null)
+  assert.match(written.text, /width: 500\n/)
+  assert.match(written.text, /height: 420\n/)
+  assert.match(written.text, /patchSize: 12\n/)
+  assert.doesNotMatch(written.text, /width: 380\n/)
+  assert.doesNotMatch(written.text, /width: 300\n/)
+  const smaller = arrangeWidgetDocument(doc.replace('width: 500', 'width: 200').replace('height: 420', 'height: 180'), 10)
+  assert.match(smaller.text, /width: 200\n/)
+  assert.match(smaller.text, /height: 180\n/)
+})
+
 test('the view box and the grid dots share one coordinate space', () => {
   // 25×25 patches at size 12, plus the 12px frame stored on the widget.
   assert.equal(viewOuterLength(312, 25, 12), 312)

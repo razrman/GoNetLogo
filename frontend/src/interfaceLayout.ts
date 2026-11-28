@@ -242,7 +242,8 @@ export type ArrangeWidget = { kind: string; box: Box }
 // autoArrange packs the view and widgets onto the 800×600 sheet without
 // overlaps. Controls form columns on the left, in kind order. The view
 // sits on the right, or along the top when the columns need the width.
-// Sizes snap to the grid and are not shrunk below the minimum.
+// Widget sizes snap to the grid and are not shrunk below the minimum.
+// The view's width and height stay as they are, snapped to the grid.
 export function autoArrange(
   view: Box | null,
   widgets: ArrangeWidget[],
@@ -255,7 +256,9 @@ export function autoArrange(
   const rest = indexed.filter((item) => !arrangeOrder.includes(item.widget.kind))
   const sequence = [...grouped, ...rest]
   const sized = sequence.map((item) => sizeForArrange(item.widget.kind, item.widget.box, grid, 260, 200))
-  const viewSized = sizeForArrange('view', view ?? { x: 0, y: 0, w: 300, h: 300 }, grid, 380, 520, world)
+  // The view keeps the size from the document. It is not rewritten from
+  // the patch grid and it is not capped to fit 800×600; the sheet grows.
+  const viewSized = viewSizeForArrange(view ?? { x: 0, y: 0, w: 0, h: 0 }, grid, world)
   const right = tryRight(sized, viewSized, gap, grid)
   const placed = right ?? tryTop(sized, viewSized, gap, grid) ?? packOverflow(sized, viewSized, gap, grid)
   const widgetsOut = widgets.map(() => ({ x: 0, y: 0, w: 0, h: 0 }))
@@ -291,14 +294,34 @@ function tryRight(items: Box[], view: Box, gap: number, grid: number) {
 }
 
 function tryTop(items: Box[], view: Box, gap: number, grid: number) {
-  const viewH = Math.min(view.h, 220)
-  const viewW = Math.min(view.w, virtualSheetWidth - 2 * gap)
-  const sized = sizeForArrange('view', { x: 0, y: 0, w: viewW, h: viewH }, grid, virtualSheetWidth - 2 * gap, 220)
-  const viewBox = { x: snapToGrid(gap, grid), y: snapToGrid(gap, grid), w: sized.w, h: sized.h }
+  const viewBox = { x: snapToGrid(gap, grid), y: snapToGrid(gap, grid), w: view.w, h: view.h }
+  if (viewBox.x + viewBox.w > virtualSheetWidth || viewBox.y + viewBox.h > virtualSheetHeight) return null
   const top = viewBox.y + viewBox.h + gap
   const packed = packColumns(items, gap, top, virtualSheetWidth - gap, virtualSheetHeight - gap, gap, grid)
   if (!packed || overlapsAny(viewBox, packed)) return null
   return { view: viewBox, widgets: packed }
+}
+
+// viewSizeForArrange snaps the view's current width and height onto the
+// grid. A missing side falls back to the patch grid. Snapping does not
+// round a box that already covers the patches down below that grid, and
+// it does not shrink an edited box to fit the sheet.
+function viewSizeForArrange(box: Box, grid: number, world?: { patchesW: number; patchesH: number; patchSize: number } | null): Box {
+  const content = (patches: number) => (world && patches > 0 && world.patchSize > 0 ? Math.round(patches * world.patchSize) : 0)
+  const contentW = content(world?.patchesW ?? 0)
+  const contentH = content(world?.patchesH ?? 0)
+  const w = box.w > 0 ? box.w : (contentW > 0 ? contentW : 300)
+  const h = box.h > 0 ? box.h : (contentH > 0 ? contentH : 300)
+  const floor = grid > 0 ? Math.max(minViewSize, grid) : minViewSize
+  const snapLen = (current: number, pixels: number) => {
+    if (!(grid > 0)) return Math.max(floor, current)
+    let snapped = snapSize(current, grid)
+    if (current >= pixels && pixels > 0 && snapped < pixels) {
+      snapped = Math.ceil(pixels / grid) * grid
+    }
+    return Math.max(floor, snapped)
+  }
+  return { x: box.x, y: box.y, w: snapLen(w, contentW), h: snapLen(h, contentH) }
 }
 
 function packOverflow(items: Box[], view: Box, gap: number, grid: number) {

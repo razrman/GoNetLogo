@@ -138,6 +138,50 @@ func TestWorldResizeStaysAfterAViewPositionEdit(t *testing.T) {
 	}
 }
 
+func TestApplyAndArrangeKeepViewSize(t *testing.T) {
+	s := newSession()
+	defer s.Close()
+	if err := s.LoadModel("fire.nlogo"); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := s.WidgetYAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(spec, "width: 312\n") || !strings.Contains(spec, "height: 312\n") {
+		t.Fatalf("fire view is not 312:\n%s", spec[:400])
+	}
+	edited := strings.Replace(spec, "width: 312\n", "width: 500\n", 1)
+	edited = strings.Replace(edited, "height: 312\n", "height: 420\n", 1)
+	applied, err := s.SetWidgetYAML(edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(applied, "width: 500\n") || !strings.Contains(applied, "height: 420\n") {
+		t.Fatalf("apply dropped the view size:\n%s", applied[:500])
+	}
+	reread, err := s.WidgetYAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reread, "width: 500\n") || !strings.Contains(reread, "height: 420\n") || !strings.Contains(reread, "patchSize: 12\n") {
+		t.Fatalf("reread restored the original view:\n%s", reread[:500])
+	}
+	// Arrange sends that document back with a new view position only.
+	moved := strings.Replace(reread, "x: 280\n", "x: 40\n", 1)
+	got, err := s.SetWidgetYAML(moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "width: 500\n") || !strings.Contains(got, "height: 420\n") || !strings.Contains(got, "x: 40\n") {
+		t.Fatalf("position save restored the view size:\n%s", got[:500])
+	}
+	frame := s.Frame()
+	if frame.World.ViewWidth != 500 || frame.World.ViewHeight != 420 || frame.World.ViewX != 40 {
+		t.Fatalf("frame view %d,%d %dx%d", frame.World.ViewX, frame.World.ViewY, frame.World.ViewWidth, frame.World.ViewHeight)
+	}
+}
+
 func TestArrangeKeepsNonPositionEdits(t *testing.T) {
 	s := newSession()
 	defer s.Close()
