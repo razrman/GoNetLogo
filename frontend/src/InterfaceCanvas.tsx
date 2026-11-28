@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { gridDotOffset, layoutScale, placeInterface, readableFontPx, type Box, type GridSpacing, type LayoutChoice } from './interfaceLayout'
+import { gridDotPaint, layoutScale, placeInterface, readableFontPx, type Box, type GridSpacing, type LayoutChoice } from './interfaceLayout'
 
 export function InterfaceCanvas({
   view,
@@ -37,14 +37,14 @@ export function InterfaceCanvas({
   )
   const scale = layoutScale(placed.width, placed.height, avail.w, avail.h)
   const ready = scale > 0
-  const dots =
-    grid > 0 && ready
-      ? {
-          backgroundImage: 'radial-gradient(circle, rgba(28, 25, 20, 0.35) 1px, transparent 1.2px)',
-          backgroundSize: `${grid * scale}px ${grid * scale}px`,
-          backgroundPosition: `${gridDotOffset(placed.originX, grid, scale)}px ${gridDotOffset(placed.originY, grid, scale)}px`,
-        }
-      : {}
+  const dotsPaint = ready ? gridDotPaint(placed.originX, placed.originY, grid, scale) : null
+  const dots = dotsPaint
+    ? {
+        backgroundImage: 'radial-gradient(circle, rgba(28, 25, 20, 0.35) 1px, transparent 1.2px)',
+        backgroundSize: `${dotsPaint.step}px ${dotsPaint.step}px`,
+        backgroundPosition: `${dotsPaint.x}px ${dotsPaint.y}px`,
+      }
+    : {}
   return (
     <div className="iface-stage" ref={ref}>
       {ready && (

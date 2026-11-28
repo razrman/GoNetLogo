@@ -243,14 +243,19 @@ export type ArrangeWidget = { kind: string; box: Box }
 // overlaps. Controls form columns on the left, in kind order. The view
 // sits on the right, or along the top when the columns need the width.
 // Sizes snap to the grid and are not shrunk below the minimum.
-export function autoArrange(view: Box | null, widgets: ArrangeWidget[], grid: number): { view: Box; widgets: Box[] } {
+export function autoArrange(
+  view: Box | null,
+  widgets: ArrangeWidget[],
+  grid: number,
+  world?: { patchesW: number; patchesH: number; patchSize: number } | null,
+): { view: Box; widgets: Box[] } {
   const gap = grid > 0 ? grid : 10
   const indexed = widgets.map((widget, index) => ({ widget, index }))
   const grouped = arrangeOrder.flatMap((kind) => indexed.filter((item) => item.widget.kind === kind))
   const rest = indexed.filter((item) => !arrangeOrder.includes(item.widget.kind))
   const sequence = [...grouped, ...rest]
   const sized = sequence.map((item) => sizeForArrange(item.widget.kind, item.widget.box, grid, 260, 200))
-  const viewSized = sizeForArrange('view', view ?? { x: 0, y: 0, w: 300, h: 300 }, grid, 380, 520)
+  const viewSized = sizeForArrange('view', view ?? { x: 0, y: 0, w: 300, h: 300 }, grid, 380, 520, world)
   const right = tryRight(sized, viewSized, gap, grid)
   const placed = right ?? tryTop(sized, viewSized, gap, grid) ?? packOverflow(sized, viewSized, gap, grid)
   const widgetsOut = widgets.map(() => ({ x: 0, y: 0, w: 0, h: 0 }))
@@ -260,15 +265,16 @@ export function autoArrange(view: Box | null, widgets: ArrangeWidget[], grid: nu
   return { view: placed.view, widgets: widgetsOut }
 }
 
-function sizeForArrange(kind: string, box: Box, grid: number, maxW: number, maxH: number): Box {
+function sizeForArrange(kind: string, box: Box, grid: number, maxW: number, maxH: number, world?: { patchesW: number; patchesH: number; patchSize: number } | null): Box {
   const fallback = kind === 'view' ? [300, 300] : (arrangeDefaults[kind] ?? [140, 40])
-  const w = box.w > 0 ? box.w : fallback[0]
-  const h = box.h > 0 ? box.h : fallback[1]
+  const measured = kind === 'view' ? snapViewBox(box, 0, world) : box
+  const w = measured.w > 0 ? measured.w : fallback[0]
+  const h = measured.h > 0 ? measured.h : fallback[1]
   const capped = { x: 0, y: 0, w: Math.min(maxW, w), h: Math.min(maxH, h) }
   if (!(grid > 0)) {
     return { ...capped, w: Math.max(kind === 'view' ? minViewSize : minWidgetSize, capped.w), h: Math.max(kind === 'view' ? minViewSize : minWidgetSize, capped.h) }
   }
-  const snapped = snapBox(capped, grid)
+  const snapped = kind === 'view' ? snapViewBox(capped, grid, null) : snapBox(capped, grid)
   const floor = kind === 'view' ? Math.max(minViewSize, grid) : Math.max(minWidgetSize, grid)
   return { ...snapped, w: Math.max(floor, snapped.w), h: Math.max(floor, snapped.h) }
 }
@@ -338,6 +344,48 @@ export function gridDotOffset(origin: number, grid: number, scale: number) {
   return delta * scale
 }
 
+export type GridDots = { step: number; x: number; y: number }
+
+// gridDotPaint places a dot on every grid line of the sheet. The dot is
+// the center of its tile, so the tile itself starts half a step earlier.
+// origin is the model coordinate at the sheet's left or top, the same
+// origin placeInterface uses, and scale is the sheet's scale.
+export function gridDotPaint(originX: number, originY: number, grid: number, scale: number): GridDots | null {
+  if (!(grid > 0) || !(scale > 0)) return null
+  const step = grid * scale
+  return {
+    step,
+    x: gridDotOffset(originX, grid, scale) - step / 2,
+    y: gridDotOffset(originY, grid, scale) - step / 2,
+  }
+}
+
+// A dot center in CSS pixels. index 0 is the first grid line at or after
+// the sheet origin.
+export function gridDotCenter(dots: GridDots, index: number, axis: 'x' | 'y') {
+  const start = axis === 'x' ? dots.x : dots.y
+  return start + dots.step / 2 + index * dots.step
+}
+
+// viewOuterLength is the view rectangle in model pixels: the patch grid
+// plus the frame or toolbar the model already stored around it. A missing
+// box falls back to the patch grid. The frame is kept, not cropped.
+export function viewOuterLength(stored: number, patches: number, patchSize: number): number {
+  const worldPx = patches > 0 && patchSize > 0 ? Math.round(patches * patchSize) : 0
+  if (stored > 0) return stored
+  return worldPx
+}
+
+export function snapViewBox(box: Box, grid: number, world?: { patchesW: number; patchesH: number; patchSize: number } | null): Box {
+  const outer = {
+    x: box.x,
+    y: box.y,
+    w: viewOuterLength(box.w, world?.patchesW ?? 0, world?.patchSize ?? 0),
+    h: viewOuterLength(box.h, world?.patchesH ?? 0, world?.patchSize ?? 0),
+  }
+  return snapBox(outer, grid)
+}
+
 function splitWidgetEntries(text: string): string[] {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const entries: string[][] = []
@@ -365,19 +413,55 @@ function writeBox(entry: string, box: Box) {
   return next
 }
 
-// arrangeWidgetDocument rewrites the view and widget boxes in a Widgets
-// YAML list. The view entry is kind: view. Other entries follow the
-// widget list order. The result is snapped to the grid.
-export function arrangeWidgetDocument(text: string, widgets: ArrangeWidget[], view: Box | null, grid: number): { text: string; error: string | null } {
+function entryNumber(entry: string, key: string): number {
+  const match = new RegExp(`^\\s*${key}:\\s*(-?\\d+(?:\\.\\d+)?)\\s*$`, 'm').exec(entry)
+  if (!match) return 0
+  const n = Number(match[1])
+  return Number.isFinite(n) ? n : 0
+}
+
+function entryKind(entry: string): string {
+  const match = /^\s*-?\s*kind:\s*([A-Za-z0-9_-]+)/m.exec(entry)
+  return match?.[1] ?? ''
+}
+
+function entryBox(entry: string): Box {
+  return {
+    x: entryNumber(entry, 'x'),
+    y: entryNumber(entry, 'y'),
+    w: entryNumber(entry, 'width'),
+    h: entryNumber(entry, 'height'),
+  }
+}
+
+// The widget width already includes the border or 3D toolbar. Patch
+// counts are only the fallback when that width was not stored.
+function viewMeasure(entry: string): { patchesW: number; patchesH: number; patchSize: number } | null {
+  const patch = entryNumber(entry, 'patchSize')
+  const minX = entryNumber(entry, 'minPxcor')
+  const maxX = entryNumber(entry, 'maxPxcor')
+  const minY = entryNumber(entry, 'minPycor')
+  const maxY = entryNumber(entry, 'maxPycor')
+  if (!(patch > 0) || maxX < minX || maxY < minY) return null
+  return { patchesW: maxX - minX + 1, patchesH: maxY - minY + 1, patchSize: patch }
+}
+
+// arrangeWidgetDocument rewrites boxes from the document itself. The
+// screen's widget list is not consulted, so a stale frame cannot put
+// the old positions back. The view entry is kind: view.
+export function arrangeWidgetDocument(text: string, grid: number): { text: string; error: string | null } {
   const entries = splitWidgetEntries(text)
   const viewAt = entries.findIndex((entry) => /^-\s+kind:\s*view\b/m.test(entry))
-  const widgetEntries = entries.filter((_, index) => index !== viewAt)
   if (viewAt < 0) return { text, error: 'the document has no view' }
-  if (widgetEntries.length !== widgets.length) return { text, error: 'the document does not match the widgets on screen' }
-  const arranged = autoArrange(view, widgets, grid)
+  const viewEntry = entries[viewAt] ?? ''
+  const widgets = entries.flatMap((entry, index) => {
+    if (index === viewAt) return []
+    return [{ kind: entryKind(entry), box: entryBox(entry) }]
+  })
+  const arranged = autoArrange(entryBox(viewEntry), widgets, grid, viewMeasure(viewEntry))
   let widgetIndex = 0
   const next = entries.map((entry, index) => {
-    if (index === viewAt) return writeBox(entry, snapBox(arranged.view, grid))
+    if (index === viewAt) return writeBox(entry, snapViewBox(arranged.view, grid, null))
     const box = arranged.widgets[widgetIndex++]
     return box ? writeBox(entry, snapBox(box, grid)) : entry
   })

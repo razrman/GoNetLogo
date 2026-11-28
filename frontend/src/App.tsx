@@ -44,7 +44,7 @@ import {
 } from './api'
 import type { Frame, PlotView, SessionInfo, SystemDynamics, Widget, WorldView } from './types'
 import { viewUpdateChoices, viewUpdatesFromModel, type ViewUpdates } from './viewUpdates'
-import { settleWidgetYAML, widgetsApplyEnabled, widgetsLockedMessage } from './widgetsTab'
+import { acceptWidgetYAML, noteDraftApplied, noteDraftTyped, settleWidgetYAML, widgetsApplyEnabled, widgetsLockedMessage } from './widgetsTab'
 import {
   dynamicsApplyEnabled,
   dynamicsDefinitionReadOnly,
@@ -140,6 +140,8 @@ export function App() {
   const [code, setCode] = useState('')
   const [widgetText, setWidgetText] = useState('')
   const [widgetDraft, setWidgetDraft] = useState('')
+  const widgetDirty = useRef(false)
+  const widgetFetch = useRef(0)
   const [widgetError, setWidgetError] = useState<string | null>(null)
   const [dynamics, setDynamics] = useState<SystemDynamics | null>(null)
   const [definition, setDefinition] = useState('')
@@ -421,6 +423,7 @@ export function App() {
     setModelName(info.modelName)
     setCode(info.code)
     setWidgetText(info.widgetText ?? '')
+    widgetDirty.current = false
     setWidgetDraft('')
     setWidgetError(null)
     setInfo(info.info ?? '')
@@ -488,26 +491,32 @@ export function App() {
   }
 
   const worldKey = worldGeometryKey(frame)
-  useEffect(() => {
-    if (!sessionId) return
-    let cancel = false
-    // The query is keyed only by session id. A cache hit after loading a
-    // different model would apply the previous model's widgets. World
-    // bounds, patch size, and wrapping are part of the view widget, so a
-    // resize has to reload this document too.
-    void client.query<{ widgetYaml: string }>(WidgetYAML, { id: sessionId }, { requestPolicy: 'network-only' }).toPromise().then((res) => {
-      if (cancel) return
+  const reloadWidgetYAML = useCallback((id: string) => {
+    const gen = ++widgetFetch.current
+    return client.query<{ widgetYaml: string }>(WidgetYAML, { id }, { requestPolicy: 'network-only' }).toPromise().then((res) => {
+      if (gen !== widgetFetch.current) return
       if (res.error) {
         setWidgetError(res.error.message.replace(/^\[GraphQL\]\s*/i, '').trim())
         return
       }
-      setWidgetDraft(res.data?.widgetYaml ?? '')
-      setWidgetError(null)
+      // A fetch that started before an apply, or a draft the user typed,
+      // must not put the previous document back.
+      setWidgetDraft((current) => acceptWidgetYAML(
+        { text: current, dirty: widgetDirty.current },
+        gen,
+        widgetFetch.current,
+        res.data?.widgetYaml ?? '',
+      ).text)
+      if (!widgetDirty.current) setWidgetError(null)
     })
-    return () => {
-      cancel = true
-    }
-  }, [sessionId, modelName, widgetText, worldKey])
+  }, [])
+  useEffect(() => {
+    if (!sessionId) return
+    // The query is keyed only by session id. World bounds, patch size,
+    // and wrapping are part of the view widget, so a resize reloads it.
+    // Tab switches and the grid control do not.
+    void reloadWidgetYAML(sessionId)
+  }, [sessionId, modelName, widgetText, worldKey, reloadWidgetYAML])
 
   async function applyWidgets() {
     if (!sessionId || !widgetsApplyEnabled(true, frame?.running ?? false)) return
@@ -522,7 +531,14 @@ export function App() {
       error: applied?.error,
       spec: applied?.spec,
     })
-    setWidgetDraft(settled.draft)
+    if (applied?.ok) {
+      const fresh = noteDraftApplied(settled.draft)
+      widgetDirty.current = fresh.dirty
+      setWidgetDraft(fresh.text)
+      void reloadWidgetYAML(sessionId)
+    } else {
+      setWidgetDraft(settled.draft)
+    }
     setWidgetError(settled.error)
   }
 
@@ -582,6 +598,7 @@ export function App() {
     setModelName(info.modelName)
     setCode(info.code)
     setWidgetText(info.widgetText ?? '')
+    widgetDirty.current = false
     setWidgetDraft('')
     setWidgetError(null)
     setInfo(info.info ?? '')
@@ -669,6 +686,7 @@ export function App() {
     setModelName(info.modelName)
     setCode(info.code)
     setWidgetText(info.widgetText ?? '')
+    widgetDirty.current = false
     setWidgetDraft('')
     setWidgetError(null)
     setInfo(info.info ?? '')
@@ -940,12 +958,7 @@ export function App() {
       setBanner((loaded.error?.message ?? 'Could not read the widgets').replace(/^\[GraphQL\]\s*/i, '').trim())
       return
     }
-    const written = arrangeWidgetDocument(
-      loaded.data.widgetYaml,
-      widgets.map((widget) => ({ kind: widget.kind, box: { x: widget.x, y: widget.y, w: widget.width, h: widget.height } })),
-      viewBox,
-      grid,
-    )
+    const written = arrangeWidgetDocument(loaded.data.widgetYaml, grid)
     if (written.error) {
       setBanner(written.error)
       return
@@ -961,7 +974,14 @@ export function App() {
       error: applied?.error,
       spec: applied?.spec,
     })
-    setWidgetDraft(settled.draft)
+    if (applied?.ok) {
+      const fresh = noteDraftApplied(settled.draft)
+      widgetDirty.current = fresh.dirty
+      setWidgetDraft(fresh.text)
+      void reloadWidgetYAML(sessionId)
+    } else {
+      setWidgetDraft(settled.draft)
+    }
     setWidgetError(settled.error)
     if (settled.error) setBanner(settled.error)
   }
@@ -1217,7 +1237,9 @@ export function App() {
               spellCheck={false}
               value={widgetDraft}
               onChange={(e) => {
-                setWidgetDraft(e.target.value)
+                const typed = noteDraftTyped(e.target.value)
+                widgetDirty.current = typed.dirty
+                setWidgetDraft(typed.text)
                 setWidgetError(null)
               }}
             />
