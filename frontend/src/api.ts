@@ -187,6 +187,12 @@ export const CreateSession = `
   }
 `
 
+export const ModelFileQuery = `
+  query ModelFile($id: ID!) {
+    modelFile(sessionId: $id) { filename source }
+  }
+`
+
 export const WidgetYAML = `
   query WidgetYAML($id: ID!) {
     widgetYaml(sessionId: $id)

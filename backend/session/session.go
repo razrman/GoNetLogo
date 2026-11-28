@@ -958,6 +958,16 @@ func (s *Session) SetCode(code string) error {
 		s.broadcastLocked()
 		return err
 	}
+	next, err := nl.ReplaceModelCode(s.modelSource, code)
+	if err != nil {
+		return err
+	}
+	s.modelSource = next
+	if s.uploadPath != "" {
+		if err := os.WriteFile(s.uploadPath, []byte(next), 0o600); err != nil {
+			slog.Warn("session storage", "session", s.id, "err", err)
+		}
+	}
 	s.installLocked(s.modelName, s.model, vm)
 	s.broadcastLocked()
 	return nil
@@ -1585,6 +1595,114 @@ func (s *Session) ModelSource() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.modelSource
+}
+
+// ModelFile is the downloadable model: the last applied code, the current
+// widgets and view, and the info tab, in the format the model was loaded as.
+// Code that was typed but not applied is not included.
+func (s *Session) ModelFile() (ModelFile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.model == nil || s.modelSource == "" {
+		return ModelFile{}, fmt.Errorf("no model is loaded")
+	}
+	return ModelFile{
+		Filename: downloadFilename(s.modelName, s.id, s.model.Is3D, nl.ModelTextIsXML(s.modelSource)),
+		Source:   s.modelSource,
+	}, nil
+}
+
+// ModelFile is one model the browser can save.
+type ModelFile struct {
+	Filename string
+	Source   string
+}
+
+// downloadFilename is <model>-<session tag>.<ext>. The tag is the last five
+// characters of the session id, the same characters the interface mark
+// shows. A name that already ends with that tag, such as a file downloaded
+// and opened again, is left as it is. The model name is lowercased and
+// characters that are not safe in a filename become hyphens. The extension
+// stays the one the model was loaded with.
+func downloadFilename(modelName, sessionID string, is3D, xml bool) string {
+	name := strings.ReplaceAll(modelName, "\\", "/")
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	stem, ext := splitModelName(strings.TrimSpace(name))
+	stem = sanitizeModelStem(stem)
+	if ext == "" {
+		switch {
+		case xml && is3D:
+			ext = ".nlogox3d"
+		case xml:
+			ext = ".nlogox"
+		case is3D:
+			ext = ".nlogo3d"
+		default:
+			ext = ".nlogo"
+		}
+	}
+	if tag := sessionFileTag(sessionID); tag != "" && !strings.HasSuffix(stem, "-"+tag) {
+		stem += "-" + tag
+	}
+	return stem + ext
+}
+
+// sessionFileTag is the short session label from the interface: the last
+// five characters of the session id, or the whole id when it is shorter.
+func sessionFileTag(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	runes := []rune(id)
+	if len(runes) > 5 {
+		runes = runes[len(runes)-5:]
+	}
+	var b strings.Builder
+	for _, r := range runes {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			b.WriteRune(r - 'A' + 'a')
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func splitModelName(name string) (stem, ext string) {
+	lower := strings.ToLower(name)
+	for _, e := range []string{".nlogox3d", ".nlogo3d", ".nlogox", ".nlogo"} {
+		if strings.HasSuffix(lower, e) {
+			return name[:len(name)-len(e)], e
+		}
+	}
+	return name, ""
+}
+
+func sanitizeModelStem(stem string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(stem) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_':
+			b.WriteRune(r)
+			dash = false
+		default:
+			if b.Len() == 0 || dash {
+				continue
+			}
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-._")
+	if out == "" {
+		return "model"
+	}
+	return out
 }
 
 // SetFrameRate sets the publish cap. Values outside 1..120 are clamped.

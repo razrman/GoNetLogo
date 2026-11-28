@@ -161,6 +161,14 @@ type Link struct {
 	B      int     `json:"b"`
 }
 
+// A model file the browser can save.
+type ModelFile struct {
+	// File name, including .nlogo, .nlogox, .nlogo3d, or .nlogox3d.
+	Filename string `json:"filename"`
+	// Full model text.
+	Source string `json:"source"`
+}
+
 type Mutation struct {
 }
 
