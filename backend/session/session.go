@@ -1607,7 +1607,7 @@ func (s *Session) ModelFile() (ModelFile, error) {
 		return ModelFile{}, fmt.Errorf("no model is loaded")
 	}
 	return ModelFile{
-		Filename: downloadFilename(s.modelName, s.model.Is3D, nl.ModelTextIsXML(s.modelSource)),
+		Filename: downloadFilename(s.modelName, s.id, s.model.Is3D, nl.ModelTextIsXML(s.modelSource)),
 		Source:   s.modelSource,
 	}, nil
 }
@@ -1618,31 +1618,91 @@ type ModelFile struct {
 	Source   string
 }
 
-func downloadFilename(modelName string, is3D, xml bool) string {
+// downloadFilename is <model>-<session tag>.<ext>. The tag is the last five
+// characters of the session id, the same characters the interface mark
+// shows. A name that already ends with that tag, such as a file downloaded
+// and opened again, is left as it is. The model name is lowercased and
+// characters that are not safe in a filename become hyphens. The extension
+// stays the one the model was loaded with.
+func downloadFilename(modelName, sessionID string, is3D, xml bool) string {
 	name := strings.ReplaceAll(modelName, "\\", "/")
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		name = name[i+1:]
 	}
-	name = strings.TrimSpace(name)
+	stem, ext := splitModelName(strings.TrimSpace(name))
+	stem = sanitizeModelStem(stem)
+	if ext == "" {
+		switch {
+		case xml && is3D:
+			ext = ".nlogox3d"
+		case xml:
+			ext = ".nlogox"
+		case is3D:
+			ext = ".nlogo3d"
+		default:
+			ext = ".nlogo"
+		}
+	}
+	if tag := sessionFileTag(sessionID); tag != "" && !strings.HasSuffix(stem, "-"+tag) {
+		stem += "-" + tag
+	}
+	return stem + ext
+}
+
+// sessionFileTag is the short session label from the interface: the last
+// five characters of the session id, or the whole id when it is shorter.
+func sessionFileTag(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	runes := []rune(id)
+	if len(runes) > 5 {
+		runes = runes[len(runes)-5:]
+	}
+	var b strings.Builder
+	for _, r := range runes {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			b.WriteRune(r - 'A' + 'a')
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func splitModelName(name string) (stem, ext string) {
 	lower := strings.ToLower(name)
-	switch {
-	case strings.HasSuffix(lower, ".nlogox3d"), strings.HasSuffix(lower, ".nlogo3d"),
-		strings.HasSuffix(lower, ".nlogox"), strings.HasSuffix(lower, ".nlogo"):
-		return name
+	for _, e := range []string{".nlogox3d", ".nlogo3d", ".nlogox", ".nlogo"} {
+		if strings.HasSuffix(lower, e) {
+			return name[:len(name)-len(e)], e
+		}
 	}
-	if name == "" || name == "." {
-		name = "model"
+	return name, ""
+}
+
+func sanitizeModelStem(stem string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(stem) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_':
+			b.WriteRune(r)
+			dash = false
+		default:
+			if b.Len() == 0 || dash {
+				continue
+			}
+			b.WriteByte('-')
+			dash = true
+		}
 	}
-	switch {
-	case xml && is3D:
-		return name + ".nlogox3d"
-	case xml:
-		return name + ".nlogox"
-	case is3D:
-		return name + ".nlogo3d"
-	default:
-		return name + ".nlogo"
+	out := strings.Trim(b.String(), "-._")
+	if out == "" {
+		return "model"
 	}
+	return out
 }
 
 // SetFrameRate sets the publish cap. Values outside 1..120 are clamped.

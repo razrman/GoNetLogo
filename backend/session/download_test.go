@@ -82,11 +82,28 @@ func TestDownloadRoundTripEachFormat(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if file.Filename != tc.file {
-				t.Fatalf("filename %q", file.Filename)
+			wantName := downloadFilename(tc.file, s.ID(), tc.threeD, nl.ModelTextIsXML(tc.source))
+			if file.Filename != wantName {
+				t.Fatalf("filename %q, want %q", file.Filename, wantName)
 			}
 			if !strings.HasSuffix(file.Filename, tc.ext) {
 				t.Fatalf("extension %q", file.Filename)
+			}
+			reloaded := newSession()
+			defer reloaded.Close()
+			if err := reloaded.LoadModelSource(file.Filename, file.Source); err != nil {
+				t.Fatal(err)
+			}
+			second, err := reloaded.ModelFile()
+			if err != nil {
+				t.Fatal(err)
+			}
+			againName := downloadFilename(file.Filename, reloaded.ID(), tc.threeD, nl.ModelTextIsXML(file.Source))
+			if second.Filename != againName {
+				t.Fatalf("reloaded filename %q, want %q", second.Filename, againName)
+			}
+			if strings.Count(strings.TrimSuffix(second.Filename, tc.ext), "-"+sessionFileTag(reloaded.ID())) != 1 {
+				t.Fatalf("session tag repeated in %q", second.Filename)
 			}
 			again, err := nl.ParseModel(file.Filename, file.Source)
 			if err != nil {
@@ -111,6 +128,45 @@ func TestDownloadRoundTripEachFormat(t *testing.T) {
 				t.Fatalf("position did not survive: view %+v widgets %+v", again.View, again.Widgets)
 			}
 		})
+	}
+}
+
+func TestDownloadFilename(t *testing.T) {
+	const id = "0123456789a3cfgk" // the interface mark shows the last five: 3cfgk
+	cases := []struct {
+		name  string
+		model string
+		id    string
+		is3D  bool
+		xml   bool
+		want  string
+	}{
+		{name: "fire", model: "fire.nlogo", id: id, want: "fire-3cfgk.nlogo"},
+		{name: "library path", model: `models\library\Fire.nlogo`, id: id, want: "fire-3cfgk.nlogo"},
+		{name: "spaces", model: "Wolf Sheep Predation.nlogox", id: id, xml: true, want: "wolf-sheep-predation-3cfgk.nlogox"},
+		{name: "already tagged", model: "fire-3cfgk.nlogo", id: id, want: "fire-3cfgk.nlogo"},
+		{name: "already tagged different case", model: "Fire-3CFGK.NLOGO", id: id, want: "fire-3cfgk.nlogo"},
+		{name: "tag only in the middle", model: "fire-3cfgk-notes.nlogo", id: id, want: "fire-3cfgk-notes-3cfgk.nlogo"},
+		{name: "different session", model: "fire-3cfgk.nlogo", id: "0123456789aabcde", want: "fire-3cfgk-abcde.nlogo"},
+		{name: "classic 3d", model: "cube.nlogo3d", id: id, is3D: true, want: "cube-3cfgk.nlogo3d"},
+		{name: "xml 3d", model: "cube.nlogox3d", id: id, is3D: true, xml: true, want: "cube-3cfgk.nlogox3d"},
+		{name: "missing extension", model: "fire", id: id, want: "fire-3cfgk.nlogo"},
+		{name: "xml without extension", model: "fire", id: id, xml: true, want: "fire-3cfgk.nlogox"},
+		{name: "short id", model: "fire.nlogo", id: "ab", want: "fire-ab.nlogo"},
+		{name: "no session id", model: "fire.nlogo", want: "fire.nlogo"},
+		{name: "punctuation", model: "Hello, World!.nlogo", id: id, want: "hello-world-3cfgk.nlogo"},
+		{name: "empty name", model: "   ", id: id, want: "model-3cfgk.nlogo"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := downloadFilename(tc.model, tc.id, tc.is3D, tc.xml)
+			if got != tc.want {
+				t.Fatalf("filename %q, want %q", got, tc.want)
+			}
+		})
+	}
+	if got := sessionFileTag("0123456789abcdef"); got != "bcdef" {
+		t.Fatalf("tag %q", got)
 	}
 }
 
