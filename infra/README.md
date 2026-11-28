@@ -140,7 +140,7 @@ Infra up fails with a missing-certificate error if it runs before ACM has issued
 
 ## OpenVPN peering
 
-`peer_openvpn` defaults to true. Infra up creates `aws_vpc_peering_connection.openvpn` from this VPC (`10.20.0.0/16`, tag Name=`gonetlogo`) to the account default VPC (`172.31.0.0/16`), with `auto_accept` and tag Name=`openvpn-gonetlogo`. It adds a route for `10.20.0.0/16` on the default VPC main route table, and a return route for `172.31.0.0/16` on every route table in this VPC (the main table and `gonetlogo-public`). Destroy removes those routes, then the peering, then the VPC.
+`peer_openvpn` defaults to false, so Infra up creates no peering. When set to true, Infra up creates `aws_vpc_peering_connection.openvpn` from this VPC (`10.20.0.0/16`, tag Name=`gonetlogo`) to the account default VPC (`172.31.0.0/16`), with `auto_accept` and tag Name=`openvpn-gonetlogo`. It adds a route for `10.20.0.0/16` on the default VPC main route table, and a return route for `172.31.0.0/16` on every route table in this VPC (the main table and `gonetlogo-public`). Destroy removes those routes, then the peering, then the VPC.
 
 The peering APIs are on `gonetlogo-github-deploy` only after `infra/bootstrap` is applied by hand. Until that apply, Infra up fails with AccessDenied on `CreateVpcPeeringConnection`.
 
@@ -150,7 +150,7 @@ The peering APIs are on `gonetlogo-github-deploy` only after `infra/bootstrap` i
 2. Apply the openvpn-infra change that deletes `aws_vpc_peering_connection.gonetlogo` and its routes. That repo keeps pushing `10.20.0.0/16` to VPN clients.
 3. Merge this change and run Infra up.
 
-Set `peer_openvpn` to false and apply to skip the peering.
+Set `peer_openvpn` to true and apply to create the peering. Setting it back to false and applying removes the routes and the peering.
 
 ## Deploy
 

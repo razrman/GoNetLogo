@@ -105,8 +105,8 @@ variable "log_retention_days" {
 
 variable "peer_openvpn" {
   type        = bool
-  description = "Peer this VPC to the account default VPC (172.31.0.0/16), where the OpenVPN server runs. Infra up creates the peering. Infra down deletes its routes and the peering before the VPC. Set false to skip it."
-  default     = true
+  description = "Peer this VPC to the account default VPC (172.31.0.0/16), where the OpenVPN server runs. Infra up creates the peering. Infra down deletes its routes and the peering before the VPC. Off by default; set true to reach the VPC from the VPN."
+  default     = false
 }
 
 variable "access_log_retention_days" {
