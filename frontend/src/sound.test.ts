@@ -71,6 +71,20 @@ test('play-drum uses the drum and velocity, and unknown events are ignored', () 
   assert.deepEqual(log, ['drum 38 100'])
 })
 
+test('play-note-later waits for the delay, and stop-instrument ends that instrument only', () => {
+  const { player, log, timers } = harness()
+  player.handle([
+    note('start-note', { instrument: 40, note: 62, velocity: 80 }),
+    note('play-note-later', { delay: 1, duration: 0.5 }),
+  ])
+  assert.deepEqual(log, ['start 40 62 80', 'in 1000'])
+  timers[0]()
+  assert.deepEqual(log, ['start 40 62 80', 'in 1000', 'start 56 60 64', 'in 500'])
+  player.handle([note('stop-instrument', { instrument: 40 })])
+  assert.ok(log.includes('stop 40 62'))
+  assert.equal(log.includes('stop 56 60'), false)
+})
+
 test('an empty event list does nothing', () => {
   const { player, log } = harness()
   player.handle(undefined)

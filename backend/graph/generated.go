@@ -320,6 +320,7 @@ type ComplexityRoot struct {
 	}
 
 	SoundEvent struct {
+		Delay      func(childComplexity int) int
 		Drum       func(childComplexity int) int
 		Duration   func(childComplexity int) int
 		Instrument func(childComplexity int) int
@@ -2088,6 +2089,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.ShapeElement.Y(childComplexity), true
 
+	case "SoundEvent.delay":
+		if e.complexity.SoundEvent.Delay == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Delay(childComplexity), true
+
 	case "SoundEvent.drum":
 		if e.complexity.SoundEvent.Drum == nil {
 			break
@@ -3365,7 +3373,10 @@ type Frame {
 
 """One MIDI event from the sound extension."""
 type SoundEvent {
-  """play-note, start-note, stop-note, stop-music, or play-drum."""
+  """
+  play-note, play-note-later, start-note, stop-note, stop-instrument,
+  stop-music, or play-drum. File playback is not sent to the browser.
+  """
   kind: String!
   """General MIDI program, 0-127. 0 when this event has no instrument."""
   instrument: Int!
@@ -3375,6 +3386,8 @@ type SoundEvent {
   velocity: Int!
   """Seconds. 0 when the note is held until stop-note."""
   duration: Float!
+  """Seconds to wait before play-note-later. 0 plays immediately."""
+  delay: Float!
   """General MIDI percussion note. 0 when this event is not a drum."""
   drum: Int!
 }
@@ -7937,6 +7950,8 @@ func (ec *executionContext) fieldContext_Frame_sounds(_ context.Context, field g
 				return ec.fieldContext_SoundEvent_velocity(ctx, field)
 			case "duration":
 				return ec.fieldContext_SoundEvent_duration(ctx, field)
+			case "delay":
+				return ec.fieldContext_SoundEvent_delay(ctx, field)
 			case "drum":
 				return ec.fieldContext_SoundEvent_drum(ctx, field)
 			}
@@ -15841,6 +15856,50 @@ func (ec *executionContext) _SoundEvent_duration(ctx context.Context, field grap
 }
 
 func (ec *executionContext) fieldContext_SoundEvent_duration(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_delay(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_delay(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Delay, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_delay(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "SoundEvent",
 		Field:      field,
@@ -24367,6 +24426,11 @@ func (ec *executionContext) _SoundEvent(ctx context.Context, sel ast.SelectionSe
 			}
 		case "duration":
 			out.Values[i] = ec._SoundEvent_duration(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "delay":
+			out.Values[i] = ec._SoundEvent_delay(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

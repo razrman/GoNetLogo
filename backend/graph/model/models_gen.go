@@ -339,7 +339,8 @@ type ShapeElement struct {
 
 // One MIDI event from the sound extension.
 type SoundEvent struct {
-	// play-note, start-note, stop-note, stop-music, or play-drum.
+	// play-note, play-note-later, start-note, stop-note, stop-instrument,
+	// stop-music, or play-drum. File playback is not sent to the browser.
 	Kind string `json:"kind"`
 	// General MIDI program, 0-127. 0 when this event has no instrument.
 	Instrument int `json:"instrument"`
@@ -349,6 +350,8 @@ type SoundEvent struct {
 	Velocity int `json:"velocity"`
 	// Seconds. 0 when the note is held until stop-note.
 	Duration float64 `json:"duration"`
+	// Seconds to wait before play-note-later. 0 plays immediately.
+	Delay float64 `json:"delay"`
 	// General MIDI percussion note. 0 when this event is not a drum.
 	Drum int `json:"drum"`
 }

@@ -9,6 +9,7 @@ type SoundEvent struct {
 	Note       int
 	Velocity   int
 	Duration   float64
+	Delay      float64
 	Drum       int
 }
 

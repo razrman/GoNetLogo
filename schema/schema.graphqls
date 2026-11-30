@@ -393,7 +393,10 @@ type Frame {
 
 """One MIDI event from the sound extension."""
 type SoundEvent {
-  """play-note, start-note, stop-note, stop-music, or play-drum."""
+  """
+  play-note, play-note-later, start-note, stop-note, stop-instrument,
+  stop-music, or play-drum. File playback is not sent to the browser.
+  """
   kind: String!
   """General MIDI program, 0-127. 0 when this event has no instrument."""
   instrument: Int!
@@ -403,6 +406,8 @@ type SoundEvent {
   velocity: Int!
   """Seconds. 0 when the note is held until stop-note."""
   duration: Float!
+  """Seconds to wait before play-note-later. 0 plays immediately."""
+  delay: Float!
   """General MIDI percussion note. 0 when this event is not a drum."""
   drum: Int!
 }

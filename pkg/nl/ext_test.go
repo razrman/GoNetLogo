@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gonetlogo/pkg/nl/ext/bitmap"
 	"gonetlogo/pkg/nl/ext/sound"
@@ -339,6 +340,60 @@ end
 	}
 	if ev[2].Velocity != 127 || ev[2].Drum != 38 {
 		t.Fatalf("drum coercion: %+v", ev[2])
+	}
+	if names := sound.InstrumentNames(); len(names) != 128 || names[0] != "ACOUSTIC GRAND PIANO" || names[127] != "GUNSHOT" {
+		t.Fatalf("instrument names: %d %v", len(names), names)
+	}
+	drums := sound.DrumNames()
+	if len(drums) != 47 || drums[0] != "ACOUSTIC BASS DRUM" || drums[41] != "HI WOOD BLOCK" {
+		t.Fatalf("drum names: %d %v", len(drums), drums)
+	}
+	for i, name := range drums {
+		n, ok := sound.DrumNumber(name)
+		if !ok || n != 35+i {
+			t.Fatalf("drum %d %q -> %d %v", i, name, n, ok)
+		}
+	}
+	out, err := vm.ExecuteLine("item 0 sound:instruments")
+	if err != nil || !strings.Contains(out, "ACOUSTIC GRAND PIANO") {
+		t.Fatalf("sound:instruments: %q %v", out, err)
+	}
+	out, err = vm.ExecuteLine("item 41 sound:drums")
+	if err != nil || !strings.Contains(out, "HI WOOD BLOCK") {
+		t.Fatalf("sound:drums: %q %v", out, err)
+	}
+	before := time.Now()
+	if _, err := vm.ExecuteLine(`sound:play-note-later 2 "TRUMPET" 60 64 0.25`); err != nil {
+		t.Fatalf("play-note-later: %v", err)
+	}
+	if time.Since(before) > time.Second {
+		t.Fatal("play-note-later blocked")
+	}
+	ev = vm.SoundsSince(ev[len(ev)-1].Seq)
+	if len(ev) != 1 || ev[0].Kind != "play-note-later" || ev[0].Delay != 2 || ev[0].Duration != 0.25 || ev[0].Instrument != 56 {
+		t.Fatalf("play-note-later event: %+v", ev)
+	}
+	seq := vm.SoundSeq()
+	for _, line := range []string{
+		`sound:play-sound "a.wav"`,
+		`sound:play-sound-and-wait "a.wav"`,
+		`sound:play-sound-later "a.wav" 1.5`,
+		`sound:loop-sound "a.wav"`,
+		`sound:stop-sound`,
+	} {
+		if _, err := vm.ExecuteLine(line); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+	}
+	if vm.SoundSeq() != seq {
+		t.Fatal("file sounds emitted events")
+	}
+	if _, err := vm.ExecuteLine(`sound:stop-instrument "TRUMPET"`); err != nil {
+		t.Fatalf("stop-instrument: %v", err)
+	}
+	ev = vm.SoundsSince(seq)
+	if len(ev) != 1 || ev[0].Kind != "stop-instrument" || ev[0].Instrument != 56 {
+		t.Fatalf("stop-instrument: %+v", ev)
 	}
 }
 

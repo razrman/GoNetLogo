@@ -209,6 +209,7 @@ export type SoundEvent = {
   note: number
   velocity: number
   duration: number
+  delay?: number
   drum: number
 }
 

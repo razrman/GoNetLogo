@@ -7,6 +7,7 @@ export type SoundEvent = {
   note: number
   velocity: number
   duration: number
+  delay?: number
   drum: number
 }
 
@@ -44,21 +45,44 @@ export class SoundPlayer {
     stop()
   }
 
+  private stopInstrument(instrument: number): void {
+    const prefix = instrument + ':'
+    for (const [key, stop] of this.active) {
+      if (!key.startsWith(prefix)) continue
+      this.active.delete(key)
+      stop()
+    }
+  }
+
+  private playNote(ev: SoundEvent, delaySeconds: number): void {
+    const start = () => {
+      this.stopKey(ev.instrument, ev.note)
+      const stop = this.out.startNote(ev.instrument, ev.note, ev.velocity)
+      const key = this.key(ev.instrument, ev.note)
+      this.active.set(key, stop)
+      const ms = Math.max(0, ev.duration) * 1000
+      this.schedule(ms, () => {
+        if (this.active.get(key) !== stop) return
+        this.active.delete(key)
+        stop()
+      })
+    }
+    const wait = Math.max(0, delaySeconds) * 1000
+    if (wait === 0) {
+      start()
+      return
+    }
+    this.schedule(wait, start)
+  }
+
   private one(ev: SoundEvent): void {
     switch (ev.kind) {
-      case 'play-note': {
-        this.stopKey(ev.instrument, ev.note)
-        const stop = this.out.startNote(ev.instrument, ev.note, ev.velocity)
-        const key = this.key(ev.instrument, ev.note)
-        this.active.set(key, stop)
-        const ms = Math.max(0, ev.duration) * 1000
-        this.schedule(ms, () => {
-          if (this.active.get(key) !== stop) return
-          this.active.delete(key)
-          stop()
-        })
+      case 'play-note':
+        this.playNote(ev, ev.delay ?? 0)
         return
-      }
+      case 'play-note-later':
+        this.playNote(ev, ev.delay ?? 0)
+        return
       case 'start-note': {
         this.stopKey(ev.instrument, ev.note)
         const stop = this.out.startNote(ev.instrument, ev.note, ev.velocity)
@@ -67,6 +91,9 @@ export class SoundPlayer {
       }
       case 'stop-note':
         this.stopKey(ev.instrument, ev.note)
+        return
+      case 'stop-instrument':
+        this.stopInstrument(ev.instrument)
         return
       case 'stop-music': {
         for (const stop of this.active.values()) stop()

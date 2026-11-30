@@ -75,7 +75,7 @@ type Context interface {
 	BlitDrawing(w, h int, rgba []byte, x, y int) error
 	RenderView() (w, h int, rgba []byte, err error)
 
-	EmitSound(kind string, instrument, note, velocity, drum int, duration float64)
+	EmitSound(kind string, instrument, note, velocity, drum int, duration, delay float64)
 }
 
 var registry = map[string]Extension{}

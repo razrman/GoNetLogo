@@ -269,7 +269,7 @@ func (h *extHost) RenderView() (int, int, []byte, error) {
 	return w, ht, out, nil
 }
 
-func (h *extHost) EmitSound(kind string, instrument, note, velocity, drum int, duration float64) {
+func (h *extHost) EmitSound(kind string, instrument, note, velocity, drum int, duration, delay float64) {
 	if h.vm == nil {
 		return
 	}
@@ -280,5 +280,6 @@ func (h *extHost) EmitSound(kind string, instrument, note, velocity, drum int, d
 		Velocity:   velocity,
 		Drum:       drum,
 		Duration:   duration,
+		Delay:      delay,
 	})
 }

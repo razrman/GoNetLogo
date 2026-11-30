@@ -25,6 +25,7 @@ func (s *Session) SoundEventsSince(seq int) ([]model.SoundEvent, int) {
 				Note:       ev.Note,
 				Velocity:   ev.Velocity,
 				Duration:   ev.Duration,
+				Delay:      ev.Delay,
 				Drum:       ev.Drum,
 			})
 		}
