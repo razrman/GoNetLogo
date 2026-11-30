@@ -27,6 +27,7 @@ type ViewSnap struct {
 	shapes        *ShapeList
 	patchSize     float64
 	labelFont     int
+	ink           *image.RGBA
 }
 
 type snapPatch struct {
@@ -96,6 +97,7 @@ func (w *World) captureView() *ViewSnap {
 		shapes:    w.Shapes,
 		patchSize: w.PatchSize,
 		labelFont: w.LabelFont,
+		ink:       w.inkImage(),
 	}
 	if w.threeD {
 		// A flat picture of a 3D world is the top-down projection.
@@ -195,6 +197,9 @@ func (s *ViewSnap) Paint(patchPx int) *image.RGBA {
 		x0 := (p.x - s.minPx) * patchPx
 		y0 := (s.maxPy - p.y) * patchPx
 		drawRect(img, x0, y0, x0+patchPx, y0+patchPx, p.c)
+	}
+	if s.ink != nil {
+		draw.Draw(img, img.Bounds(), s.ink, image.Point{}, draw.Over)
 	}
 	if layer := s.paintDrawing(patchPx); layer != nil {
 		draw.Draw(img, img.Bounds(), layer, image.Point{}, draw.Over)

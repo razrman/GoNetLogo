@@ -129,6 +129,7 @@ type ComplexityRoot struct {
 		PublishedFps  func(childComplexity int) int
 		Running       func(childComplexity int) int
 		SessionID     func(childComplexity int) int
+		Sounds        func(childComplexity int) int
 		Speed         func(childComplexity int) int
 		Ticks         func(childComplexity int) int
 		TicksStarted  func(childComplexity int) int
@@ -297,6 +298,15 @@ type ComplexityRoot struct {
 		Y      func(childComplexity int) int
 	}
 
+	SoundEvent struct {
+		Drum       func(childComplexity int) int
+		Duration   func(childComplexity int) int
+		Instrument func(childComplexity int) int
+		Kind       func(childComplexity int) int
+		Note       func(childComplexity int) int
+		Velocity   func(childComplexity int) int
+	}
+
 	Subscription struct {
 		Frames func(childComplexity int, sessionID string) int
 	}
@@ -365,41 +375,44 @@ type ComplexityRoot struct {
 	}
 
 	World struct {
-		Depth        func(childComplexity int) int
-		Drawing      func(childComplexity int) int
-		Height       func(childComplexity int) int
-		LabelFont    func(childComplexity int) int
-		Labels       func(childComplexity int) int
-		Links        func(childComplexity int) int
-		MaxPxcor     func(childComplexity int) int
-		MaxPycor     func(childComplexity int) int
-		MaxPzcor     func(childComplexity int) int
-		MinPxcor     func(childComplexity int) int
-		MinPycor     func(childComplexity int) int
-		MinPzcor     func(childComplexity int) int
-		Observer     func(childComplexity int) int
-		PatchColors  func(childComplexity int) int
-		PatchSize    func(childComplexity int) int
-		Perspective  func(childComplexity int) int
-		RngSeed      func(childComplexity int) int
-		SeedOverride func(childComplexity int) int
-		Shapes       func(childComplexity int) int
-		Subject      func(childComplexity int) int
-		SubjectX     func(childComplexity int) int
-		SubjectY     func(childComplexity int) int
-		SubjectZ     func(childComplexity int) int
-		ThreeD       func(childComplexity int) int
-		Turtles      func(childComplexity int) int
-		ViewHeight   func(childComplexity int) int
-		ViewUpdates  func(childComplexity int) int
-		ViewWidth    func(childComplexity int) int
-		ViewX        func(childComplexity int) int
-		ViewY        func(childComplexity int) int
-		Voxels       func(childComplexity int) int
-		Width        func(childComplexity int) int
-		WrapX        func(childComplexity int) int
-		WrapY        func(childComplexity int) int
-		WrapZ        func(childComplexity int) int
+		Depth            func(childComplexity int) int
+		Drawing          func(childComplexity int) int
+		DrawingInk       func(childComplexity int) int
+		DrawingInkHeight func(childComplexity int) int
+		DrawingInkWidth  func(childComplexity int) int
+		Height           func(childComplexity int) int
+		LabelFont        func(childComplexity int) int
+		Labels           func(childComplexity int) int
+		Links            func(childComplexity int) int
+		MaxPxcor         func(childComplexity int) int
+		MaxPycor         func(childComplexity int) int
+		MaxPzcor         func(childComplexity int) int
+		MinPxcor         func(childComplexity int) int
+		MinPycor         func(childComplexity int) int
+		MinPzcor         func(childComplexity int) int
+		Observer         func(childComplexity int) int
+		PatchColors      func(childComplexity int) int
+		PatchSize        func(childComplexity int) int
+		Perspective      func(childComplexity int) int
+		RngSeed          func(childComplexity int) int
+		SeedOverride     func(childComplexity int) int
+		Shapes           func(childComplexity int) int
+		Subject          func(childComplexity int) int
+		SubjectX         func(childComplexity int) int
+		SubjectY         func(childComplexity int) int
+		SubjectZ         func(childComplexity int) int
+		ThreeD           func(childComplexity int) int
+		Turtles          func(childComplexity int) int
+		ViewHeight       func(childComplexity int) int
+		ViewUpdates      func(childComplexity int) int
+		ViewWidth        func(childComplexity int) int
+		ViewX            func(childComplexity int) int
+		ViewY            func(childComplexity int) int
+		Voxels           func(childComplexity int) int
+		Width            func(childComplexity int) int
+		WrapX            func(childComplexity int) int
+		WrapY            func(childComplexity int) int
+		WrapZ            func(childComplexity int) int
 	}
 
 	WorldSettings struct {
@@ -884,6 +897,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.Frame.SessionID(childComplexity), true
+
+	case "Frame.sounds":
+		if e.complexity.Frame.Sounds == nil {
+			break
+		}
+
+		return e.complexity.Frame.Sounds(childComplexity), true
 
 	case "Frame.speed":
 		if e.complexity.Frame.Speed == nil {
@@ -1924,6 +1944,48 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.ShapeElement.Y(childComplexity), true
 
+	case "SoundEvent.drum":
+		if e.complexity.SoundEvent.Drum == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Drum(childComplexity), true
+
+	case "SoundEvent.duration":
+		if e.complexity.SoundEvent.Duration == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Duration(childComplexity), true
+
+	case "SoundEvent.instrument":
+		if e.complexity.SoundEvent.Instrument == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Instrument(childComplexity), true
+
+	case "SoundEvent.kind":
+		if e.complexity.SoundEvent.Kind == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Kind(childComplexity), true
+
+	case "SoundEvent.note":
+		if e.complexity.SoundEvent.Note == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Note(childComplexity), true
+
+	case "SoundEvent.velocity":
+		if e.complexity.SoundEvent.Velocity == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Velocity(childComplexity), true
+
 	case "Subscription.frames":
 		if e.complexity.Subscription.Frames == nil {
 			break
@@ -2285,6 +2347,27 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.World.Drawing(childComplexity), true
+
+	case "World.drawingInk":
+		if e.complexity.World.DrawingInk == nil {
+			break
+		}
+
+		return e.complexity.World.DrawingInk(childComplexity), true
+
+	case "World.drawingInkHeight":
+		if e.complexity.World.DrawingInkHeight == nil {
+			break
+		}
+
+		return e.complexity.World.DrawingInkHeight(childComplexity), true
+
+	case "World.drawingInkWidth":
+		if e.complexity.World.DrawingInkWidth == nil {
+			break
+		}
+
+		return e.complexity.World.DrawingInkWidth(childComplexity), true
 
 	case "World.height":
 		if e.complexity.World.Height == nil {
@@ -3111,6 +3194,24 @@ type Frame {
   A pen with nothing new is omitted. reset replaces that pen's samples.
   """
   plotAppend: [PlotPenDelta!]!
+  """Sound events since this subscriber's previous frame."""
+  sounds: [SoundEvent!]!
+}
+
+"""One MIDI event from the sound extension."""
+type SoundEvent {
+  """play-note, start-note, stop-note, stop-music, or play-drum."""
+  kind: String!
+  """General MIDI program, 0-127. 0 when this event has no instrument."""
+  instrument: Int!
+  """MIDI key, 0-127. 0 when this event has no note."""
+  note: Int!
+  """0-127. 0 when this event has no velocity."""
+  velocity: Int!
+  """Seconds. 0 when the note is held until stop-note."""
+  duration: Float!
+  """General MIDI percussion note. 0 when this event is not a drum."""
+  drum: Int!
 }
 
 """Axes and pens for one plot. The point history is not in this object."""
@@ -3331,6 +3432,14 @@ type World {
   Empty after clear-drawing and clear-all, and when nothing has been drawn.
   """
   drawing: [DrawingMark!]!
+  """
+  RGBA bytes from bitmap:copy-to-drawing, base64, row-major, top to bottom.
+  Empty when the drawing has no imported image. Width and height are view
+  pixels at the model's patch size. Cleared with the drawing.
+  """
+  drawingInk: String!
+  drawingInkWidth: Int!
+  drawingInkHeight: Int!
   """
   Turtle, patch, and link labels with a non-empty rendered string.
   Hidden agents are omitted. The text is formatted from the stored value.
@@ -7267,6 +7376,12 @@ func (ec *executionContext) fieldContext_Frame_world(_ context.Context, field gr
 				return ec.fieldContext_World_patchColors(ctx, field)
 			case "drawing":
 				return ec.fieldContext_World_drawing(ctx, field)
+			case "drawingInk":
+				return ec.fieldContext_World_drawingInk(ctx, field)
+			case "drawingInkWidth":
+				return ec.fieldContext_World_drawingInkWidth(ctx, field)
+			case "drawingInkHeight":
+				return ec.fieldContext_World_drawingInkHeight(ctx, field)
 			case "labels":
 				return ec.fieldContext_World_labels(ctx, field)
 			case "turtles":
@@ -7403,6 +7518,64 @@ func (ec *executionContext) fieldContext_Frame_plotAppend(_ context.Context, fie
 				return ec.fieldContext_PlotPenDelta_points(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PlotPenDelta", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Frame_sounds(ctx context.Context, field graphql.CollectedField, obj *model.Frame) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Frame_sounds(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Sounds, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]model.SoundEvent)
+	fc.Result = res
+	return ec.marshalNSoundEvent2ᚕgonetlogoᚋbackendᚋgraphᚋmodelᚐSoundEventᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Frame_sounds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Frame",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "kind":
+				return ec.fieldContext_SoundEvent_kind(ctx, field)
+			case "instrument":
+				return ec.fieldContext_SoundEvent_instrument(ctx, field)
+			case "note":
+				return ec.fieldContext_SoundEvent_note(ctx, field)
+			case "velocity":
+				return ec.fieldContext_SoundEvent_velocity(ctx, field)
+			case "duration":
+				return ec.fieldContext_SoundEvent_duration(ctx, field)
+			case "drum":
+				return ec.fieldContext_SoundEvent_drum(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type SoundEvent", field.Name)
 		},
 	}
 	return fc, nil
@@ -13830,6 +14003,12 @@ func (ec *executionContext) fieldContext_Session_world(_ context.Context, field 
 				return ec.fieldContext_World_patchColors(ctx, field)
 			case "drawing":
 				return ec.fieldContext_World_drawing(ctx, field)
+			case "drawingInk":
+				return ec.fieldContext_World_drawingInk(ctx, field)
+			case "drawingInkWidth":
+				return ec.fieldContext_World_drawingInkWidth(ctx, field)
+			case "drawingInkHeight":
+				return ec.fieldContext_World_drawingInkHeight(ctx, field)
 			case "labels":
 				return ec.fieldContext_World_labels(ctx, field)
 			case "turtles":
@@ -14382,6 +14561,270 @@ func (ec *executionContext) fieldContext_ShapeElement_h(_ context.Context, field
 	return fc, nil
 }
 
+func (ec *executionContext) _SoundEvent_kind(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_kind(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Kind, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_instrument(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_instrument(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Instrument, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_instrument(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_note(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_note(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Note, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_note(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_velocity(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_velocity(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Velocity, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_velocity(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_duration(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_duration(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Duration, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_duration(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_drum(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_drum(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Drum, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_drum(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_frames(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	fc, err := ec.fieldContext_Subscription_frames(ctx, field)
 	if err != nil {
@@ -14479,6 +14922,8 @@ func (ec *executionContext) fieldContext_Subscription_frames(ctx context.Context
 				return ec.fieldContext_Frame_plots(ctx, field)
 			case "plotAppend":
 				return ec.fieldContext_Frame_plotAppend(ctx, field)
+			case "sounds":
+				return ec.fieldContext_Frame_sounds(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Frame", field.Name)
 		},
@@ -18123,6 +18568,138 @@ func (ec *executionContext) fieldContext_World_drawing(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _World_drawingInk(ctx context.Context, field graphql.CollectedField, obj *model.World) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_World_drawingInk(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.DrawingInk, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_World_drawingInk(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "World",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _World_drawingInkWidth(ctx context.Context, field graphql.CollectedField, obj *model.World) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_World_drawingInkWidth(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.DrawingInkWidth, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_World_drawingInkWidth(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "World",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _World_drawingInkHeight(ctx context.Context, field graphql.CollectedField, obj *model.World) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_World_drawingInkHeight(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.DrawingInkHeight, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_World_drawingInkHeight(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "World",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _World_labels(ctx context.Context, field graphql.CollectedField, obj *model.World) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_World_labels(ctx, field)
 	if err != nil {
@@ -21315,6 +21892,11 @@ func (ec *executionContext) _Frame(ctx context.Context, sel ast.SelectionSet, ob
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "sounds":
+			out.Values[i] = ec._Frame_sounds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -22541,6 +23123,70 @@ func (ec *executionContext) _ShapeElement(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var soundEventImplementors = []string{"SoundEvent"}
+
+func (ec *executionContext) _SoundEvent(ctx context.Context, sel ast.SelectionSet, obj *model.SoundEvent) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, soundEventImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SoundEvent")
+		case "kind":
+			out.Values[i] = ec._SoundEvent_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "instrument":
+			out.Values[i] = ec._SoundEvent_instrument(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "note":
+			out.Values[i] = ec._SoundEvent_note(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "velocity":
+			out.Values[i] = ec._SoundEvent_velocity(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "duration":
+			out.Values[i] = ec._SoundEvent_duration(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "drum":
+			out.Values[i] = ec._SoundEvent_drum(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var subscriptionImplementors = []string{"Subscription"}
 
 func (ec *executionContext) _Subscription(ctx context.Context, sel ast.SelectionSet) func(ctx context.Context) graphql.Marshaler {
@@ -23085,6 +23731,21 @@ func (ec *executionContext) _World(ctx context.Context, sel ast.SelectionSet, ob
 			}
 		case "drawing":
 			out.Values[i] = ec._World_drawing(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "drawingInk":
+			out.Values[i] = ec._World_drawingInk(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "drawingInkWidth":
+			out.Values[i] = ec._World_drawingInkWidth(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "drawingInkHeight":
+			out.Values[i] = ec._World_drawingInkHeight(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -24294,6 +24955,54 @@ func (ec *executionContext) marshalNShapeElement2ᚕgonetlogoᚋbackendᚋgraph�
 				defer wg.Done()
 			}
 			ret[i] = ec.marshalNShapeElement2gonetlogoᚋbackendᚋgraphᚋmodelᚐShapeElement(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNSoundEvent2gonetlogoᚋbackendᚋgraphᚋmodelᚐSoundEvent(ctx context.Context, sel ast.SelectionSet, v model.SoundEvent) graphql.Marshaler {
+	return ec._SoundEvent(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNSoundEvent2ᚕgonetlogoᚋbackendᚋgraphᚋmodelᚐSoundEventᚄ(ctx context.Context, sel ast.SelectionSet, v []model.SoundEvent) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNSoundEvent2gonetlogoᚋbackendᚋgraphᚋmodelᚐSoundEvent(ctx, sel, v[i])
 		}
 		if isLen1 {
 			f(i)

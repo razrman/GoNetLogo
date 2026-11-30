@@ -48,7 +48,9 @@ func ParseCommands(src string, prog *Program) ([]Stmt, error) {
 		return nil, err
 	}
 	p := &parser{toks: toks, prog: prog}
-	p.installDecls()
+	if err := p.installDecls(); err != nil {
+		return nil, err
+	}
 	stmts, err := p.parseStatements(func(t Token) bool { return t.Kind == TokEOF })
 	if err != nil {
 		return nil, err
@@ -66,7 +68,9 @@ func ParseReporter(src string, prog *Program) (Expr, error) {
 		return nil, err
 	}
 	p := &parser{toks: toks, prog: prog}
-	p.installDecls()
+	if err := p.installDecls(); err != nil {
+		return nil, err
+	}
 	e, err := p.parseExpr(precMin, goalAny, false)
 	if err != nil {
 		return nil, err
@@ -171,10 +175,16 @@ func (p *parser) parseStructure() error {
 			// the directive here means the .nls files were not loaded.
 			return p.errf(t, "__includes was not loaded; included files are read when compiling a model")
 		case "extensions":
+			extTok := t
 			p.next()
 			names, err := p.parseNameList()
 			if err != nil {
 				return err
+			}
+			for _, name := range names {
+				if !knownExtension(name) {
+					return p.errf(extTok, "unknown extension %s", name)
+				}
 			}
 			p.prog.Extensions = append(p.prog.Extensions, names...)
 		case "breed":
@@ -228,11 +238,10 @@ func (p *parser) parseStructure() error {
 			return p.errf(t, "expected a declaration or procedure, got %s", t.Text)
 		}
 	}
-	p.installDecls()
-	return nil
+	return p.installDecls()
 }
 
-func (p *parser) installDecls() {
+func (p *parser) installDecls() error {
 	if p.extraRep == nil {
 		p.extraRep = map[string]primSpec{}
 	}
@@ -304,7 +313,7 @@ func (p *parser) installDecls() {
 	for pl := range p.breedPlural {
 		p.extraRep[pl] = primSpec{argc: 0}
 	}
-	p.installExtensions()
+	return p.installExtensions()
 }
 
 func (p *parser) lookupInfix(name string) (infixSpec, bool) {
@@ -521,6 +530,11 @@ func (p *parser) parseStatement(variadic bool) (Stmt, error) {
 			return nil, err
 		}
 		return &cmdStmt{Name: name, Args: args, Pos: t.Pos}, nil
+	}
+	if strings.Contains(name, ":") {
+		if err := p.extUseError(t, true); err != nil {
+			return nil, err
+		}
 	}
 	if proc := p.lookupProc(name); proc != nil && !proc.IsReporter {
 		p.next()
@@ -1042,6 +1056,11 @@ func (p *parser) parseIdentExpr(t Token, g goal, variadic bool) (Expr, error) {
 			return nil, err
 		}
 		return &callExpr{Name: name, Args: args, Pos: t.Pos}, nil
+	}
+	if strings.Contains(name, ":") {
+		if err := p.extUseError(t, false); err != nil {
+			return nil, err
+		}
 	}
 	p.next()
 	return &identExpr{Name: name, Pos: t.Pos}, nil

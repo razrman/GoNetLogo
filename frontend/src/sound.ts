@@ -1,0 +1,176 @@
+// Sound events from the sound extension. The server names the note; this
+// file plays it with WebAudio. App.tsx only calls playFrameSounds.
+
+export type SoundEvent = {
+  kind: string
+  instrument: number
+  note: number
+  velocity: number
+  duration: number
+  drum: number
+}
+
+export interface SoundOutput {
+  startNote(instrument: number, note: number, velocity: number): () => void
+  playDrum(drum: number, velocity: number): void
+}
+
+export type Scheduler = (ms: number, fn: () => void) => void
+
+export class SoundPlayer {
+  private active = new Map<string, () => void>()
+  private out: SoundOutput
+  private schedule: Scheduler
+
+  constructor(out: SoundOutput, schedule: Scheduler) {
+    this.out = out
+    this.schedule = schedule
+  }
+
+  handle(events: SoundEvent[] | null | undefined): void {
+    if (!events) return
+    for (const ev of events) this.one(ev)
+  }
+
+  private key(instrument: number, note: number): string {
+    return instrument + ':' + note
+  }
+
+  private stopKey(instrument: number, note: number): void {
+    const key = this.key(instrument, note)
+    const stop = this.active.get(key)
+    if (!stop) return
+    this.active.delete(key)
+    stop()
+  }
+
+  private one(ev: SoundEvent): void {
+    switch (ev.kind) {
+      case 'play-note': {
+        this.stopKey(ev.instrument, ev.note)
+        const stop = this.out.startNote(ev.instrument, ev.note, ev.velocity)
+        const key = this.key(ev.instrument, ev.note)
+        this.active.set(key, stop)
+        const ms = Math.max(0, ev.duration) * 1000
+        this.schedule(ms, () => {
+          if (this.active.get(key) !== stop) return
+          this.active.delete(key)
+          stop()
+        })
+        return
+      }
+      case 'start-note': {
+        this.stopKey(ev.instrument, ev.note)
+        const stop = this.out.startNote(ev.instrument, ev.note, ev.velocity)
+        this.active.set(this.key(ev.instrument, ev.note), stop)
+        return
+      }
+      case 'stop-note':
+        this.stopKey(ev.instrument, ev.note)
+        return
+      case 'stop-music': {
+        for (const stop of this.active.values()) stop()
+        this.active.clear()
+        return
+      }
+      case 'play-drum':
+        this.out.playDrum(ev.drum, ev.velocity)
+        return
+      default:
+        return
+    }
+  }
+}
+
+let shared: SoundPlayer | null = null
+
+export function playFrameSounds(events: SoundEvent[] | null | undefined): void {
+  if (!events || events.length === 0) return
+  if (typeof window === 'undefined') return
+  if (!shared) shared = new SoundPlayer(webAudioOutput(), (ms, fn) => window.setTimeout(fn, ms))
+  shared.handle(events)
+}
+
+function audioContext(): AudioContext | null {
+  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctx) return null
+  const ctx = new Ctx()
+  if (ctx.state === 'suspended') void ctx.resume()
+  return ctx
+}
+
+let audio: AudioContext | null = null
+
+function sharedAudio(): AudioContext | null {
+  if (!audio) audio = audioContext()
+  if (audio && audio.state === 'suspended') void audio.resume()
+  return audio
+}
+
+export function waveFor(program: number): OscillatorType {
+  const family = Math.floor(program / 8)
+  if (family === 0 || family === 4 || family === 5) return 'triangle'
+  if (family === 2 || family === 9 || family === 11) return 'sine'
+  if (family === 7 || family === 10) return 'square'
+  return 'sawtooth'
+}
+
+function webAudioOutput(): SoundOutput {
+  return {
+    startNote(instrument, note, velocity) {
+      const ctx = sharedAudio()
+      if (!ctx) return () => {}
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = waveFor(instrument)
+      osc.frequency.value = 440 * 2 ** ((note - 69) / 12)
+      const vol = Math.max(0, Math.min(1, velocity / 127)) * 0.22
+      gain.gain.setValueAtTime(vol, ctx.currentTime)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start()
+      let stopped = false
+      return () => {
+        if (stopped) return
+        stopped = true
+        const t = ctx.currentTime
+        gain.gain.cancelScheduledValues(t)
+        gain.gain.setValueAtTime(gain.gain.value, t)
+        gain.gain.linearRampToValueAtTime(0, t + 0.03)
+        osc.stop(t + 0.04)
+      }
+    },
+    playDrum(drum, velocity) {
+      const ctx = sharedAudio()
+      if (!ctx) return
+      const vol = Math.max(0, Math.min(1, velocity / 127)) * 0.3
+      const bass = drum <= 36 || drum === 41 || drum === 43 || drum === 45 || drum === 47 || drum === 48 || drum === 50
+      if (bass) {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(drum <= 36 ? 70 : 120, ctx.currentTime)
+        osc.frequency.exponentialRampToValueAtTime(40, ctx.currentTime + 0.12)
+        gain.gain.setValueAtTime(vol, ctx.currentTime)
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start()
+        osc.stop(ctx.currentTime + 0.22)
+        return
+      }
+      const frames = Math.floor(ctx.sampleRate * (drum === 42 || drum === 44 || drum === 46 ? 0.05 : 0.15))
+      const buffer = ctx.createBuffer(1, frames, ctx.sampleRate)
+      const data = buffer.getChannelData(0)
+      for (let i = 0; i < frames; i++) data[i] = Math.random() * 2 - 1
+      const src = ctx.createBufferSource()
+      const gain = ctx.createGain()
+      src.buffer = buffer
+      gain.gain.setValueAtTime(vol, ctx.currentTime)
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + frames / ctx.sampleRate)
+      src.connect(gain)
+      gain.connect(ctx.destination)
+      src.start()
+    },
+  }
+}

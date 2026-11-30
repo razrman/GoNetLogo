@@ -3,6 +3,10 @@ package nl
 import (
 	"fmt"
 	"strings"
+
+	"gonetlogo/pkg/nl/ext/array"
+	"gonetlogo/pkg/nl/ext/bitmap"
+	"gonetlogo/pkg/nl/ext/table"
 )
 
 // Kind is the runtime type of a NetLogo value.
@@ -17,6 +21,7 @@ const (
 	KindAgent
 	KindAgentset
 	KindTask
+	KindExtension
 )
 
 // AgentKind distinguishes turtles, patches, and links.
@@ -63,15 +68,17 @@ type Task struct {
 
 // Value is a NetLogo value. Unused fields are zero.
 type Value struct {
-	K      Kind
-	N      float64
-	B      bool
-	S      string
-	L      []Value
-	A      Agent
-	Set    *AgentSet
-	Task   *Task
-	quoted bool // string that should be printed with quotes (write vs print)
+	K       Kind
+	N       float64
+	B       bool
+	S       string
+	L       []Value
+	A       Agent
+	Set     *AgentSet
+	Task    *Task
+	ExtName string // "table", "array", or "bitmap" when K is KindExtension
+	Ext     any
+	quoted  bool // string that should be printed with quotes (write vs print)
 }
 
 func Nobody() Value          { return Value{K: KindNobody} }
@@ -131,6 +138,17 @@ func (v Value) TypeName() string {
 			return "a command task"
 		}
 		return "a reporter task"
+	case KindExtension:
+		switch v.ExtName {
+		case "table":
+			return "a table"
+		case "array":
+			return "an array"
+		case "bitmap":
+			return "a bitmap"
+		default:
+			return "an extension value"
+		}
 	default:
 		return "a value"
 	}
@@ -166,6 +184,8 @@ func (v Value) Equals(o Value) bool {
 		return v.Set.sameMembers(o.Set)
 	case KindTask:
 		return v.Task == o.Task
+	case KindExtension:
+		return v.Ext != nil && v.Ext == o.Ext
 	default:
 		return false
 	}
@@ -213,8 +233,38 @@ func (v Value) Format(quoted bool) string {
 			return "(command task)"
 		}
 		return "(reporter task)"
+	case KindExtension:
+		return formatExtension(v)
 	default:
 		return "?"
+	}
+}
+
+func formatExtension(v Value) string {
+	switch v.ExtName {
+	case "table":
+		t, ok := v.Ext.(*table.Table)
+		if !ok || t == nil {
+			return "{{table: }}"
+		}
+		return t.Dump(func(x any) string { return x.(Value).Format(true) })
+	case "array":
+		a, ok := v.Ext.(*array.Array)
+		if !ok || a == nil {
+			return "{{array: }}"
+		}
+		return a.Dump(func(x any) string { return x.(Value).Format(true) })
+	case "bitmap":
+		im, ok := v.Ext.(*bitmap.Image)
+		if !ok || im == nil {
+			return "{{bitmap: 0 0}}"
+		}
+		return im.Dump()
+	default:
+		if v.ExtName == "" {
+			return "(extension value)"
+		}
+		return "(" + v.ExtName + ")"
 	}
 }
 

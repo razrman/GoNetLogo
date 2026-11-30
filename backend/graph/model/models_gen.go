@@ -129,6 +129,8 @@ type Frame struct {
 	// Samples added since this subscriber's previous frame.
 	// A pen with nothing new is omitted. reset replaces that pen's samples.
 	PlotAppend []PlotPenDelta `json:"plotAppend"`
+	// Sound events since this subscriber's previous frame.
+	Sounds []SoundEvent `json:"sounds"`
 }
 
 type LibraryEntry struct {
@@ -312,6 +314,22 @@ type ShapeElement struct {
 	H float64 `json:"h"`
 }
 
+// One MIDI event from the sound extension.
+type SoundEvent struct {
+	// play-note, start-note, stop-note, stop-music, or play-drum.
+	Kind string `json:"kind"`
+	// General MIDI program, 0-127. 0 when this event has no instrument.
+	Instrument int `json:"instrument"`
+	// MIDI key, 0-127. 0 when this event has no note.
+	Note int `json:"note"`
+	// 0-127. 0 when this event has no velocity.
+	Velocity int `json:"velocity"`
+	// Seconds. 0 when the note is held until stop-note.
+	Duration float64 `json:"duration"`
+	// General MIDI percussion note. 0 when this event is not a drum.
+	Drum int `json:"drum"`
+}
+
 type Subscription struct {
 }
 
@@ -469,6 +487,12 @@ type World struct {
 	// Drawing layer, oldest first: pen strokes and turtle stamps.
 	// Empty after clear-drawing and clear-all, and when nothing has been drawn.
 	Drawing []DrawingMark `json:"drawing"`
+	// RGBA bytes from bitmap:copy-to-drawing, base64, row-major, top to bottom.
+	// Empty when the drawing has no imported image. Width and height are view
+	// pixels at the model's patch size. Cleared with the drawing.
+	DrawingInk       string `json:"drawingInk"`
+	DrawingInkWidth  int    `json:"drawingInkWidth"`
+	DrawingInkHeight int    `json:"drawingInkHeight"`
 	// Turtle, patch, and link labels with a non-empty rendered string.
 	// Hidden agents are omitted. The text is formatted from the stored value.
 	Labels  []AgentLabel `json:"labels"`

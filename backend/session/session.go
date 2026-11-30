@@ -2153,6 +2153,7 @@ func (s *Session) FrameSince(epoch, seq int, plots map[string]nl.PlotCursor) (fr
 		World:         snap.World,
 		Plots:         plotViews,
 		PlotAppend:    plotAppend,
+		Sounds:        []model.SoundEvent{},
 	}
 	return frame, upd.epoch, upd.seq, nextPlots
 }
@@ -2562,6 +2563,7 @@ func worldLocked(w *nl.World) model.World {
 		Drawing:     drawingMarks(w),
 		Labels:      viewLabels(w),
 	}
+	applyDrawingInk(&out, w)
 	if w.Is3D() {
 		o := w.Observer()
 		out.Observer = &model.Observer3d{

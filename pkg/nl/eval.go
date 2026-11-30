@@ -155,6 +155,9 @@ type VM struct {
 	UserDirectory func() (string, bool)
 	// sr is the Simple R session created by sr:setup.
 	sr *srSession
+	// sounds is the recent MIDI events from the sound extension.
+	soundSeq int
+	sounds   []SoundEvent
 }
 
 type everyKey struct {

@@ -42,6 +42,7 @@ import {
   type LibraryEntry,
   type LibraryListing,
 } from './api'
+import { playFrameSounds } from './sound'
 import type { Frame, PlotView, SessionInfo, SystemDynamics, Widget, WorldView } from './types'
 import { viewUpdateChoices, viewUpdatesFromModel, type ViewUpdates } from './viewUpdates'
 import { acceptWidgetYAML, noteDraftApplied, noteDraftTyped, settleWidgetYAML, widgetsApplyEnabled, widgetsLockedMessage } from './widgetsTab'
@@ -939,6 +940,7 @@ export function App() {
   }
 
   const onFrame = useCallback((next: Frame) => {
+    playFrameSounds(next.sounds)
     absorbOutput(outputState.current, next, setOutputText)
     const plots = absorbPlots(plotState.current, next)
     if (plots !== plotState.current) {
