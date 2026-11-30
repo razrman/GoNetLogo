@@ -200,6 +200,7 @@ export type Frame = {
   plots: PlotView[]
   plotAppend: PlotPenDelta[]
   sounds?: SoundEvent[]
+  inspections?: Inspection[]
 }
 
 export type SoundEvent = {
@@ -209,6 +210,23 @@ export type SoundEvent = {
   velocity: number
   duration: number
   drum: number
+}
+
+export type InspectionVar = {
+  name: string
+  value: string
+}
+
+export type Inspection = {
+  kind: string
+  who?: number | null
+  pxcor?: number | null
+  pycor?: number | null
+  pzcor?: number | null
+  title: string
+  dead: boolean
+  focused?: boolean
+  variables: InspectionVar[]
 }
 
 export type PlotPoint = {

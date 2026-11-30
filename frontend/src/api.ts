@@ -529,6 +529,17 @@ export const Frames = `
         points { x y down }
       }
       sounds { kind instrument note velocity duration drum }
+      inspections {
+        kind
+        who
+        pxcor
+        pycor
+        pzcor
+        title
+        dead
+        focused
+        variables { name value }
+      }
     }
   }
 `

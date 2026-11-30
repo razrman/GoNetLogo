@@ -2115,6 +2115,7 @@ func (s *Session) FrameSince(epoch, seq int, plots map[string]nl.PlotCursor) (fr
 	upd := outputUpdate{reset: true, lines: []string{}}
 	plotViews := []model.PlotView{}
 	plotAppend := []model.PlotPenDelta{}
+	inspections := []model.Inspection{}
 	nextPlots = map[string]nl.PlotCursor{}
 	s.withWorldLocked(func() {
 		if s.vm == nil {
@@ -2129,6 +2130,7 @@ func (s *Session) FrameSince(epoch, seq int, plots map[string]nl.PlotCursor) (fr
 		deltas, next := s.vm.PlotDeltas(plots)
 		plotAppend = plotDeltasOf(deltas)
 		nextPlots = next
+		inspections = s.inspectionsLocked()
 	})
 	frame = &model.Frame{
 		SessionID:     snap.ID,
@@ -2154,6 +2156,7 @@ func (s *Session) FrameSince(epoch, seq int, plots map[string]nl.PlotCursor) (fr
 		Plots:         plotViews,
 		PlotAppend:    plotAppend,
 		Sounds:        []model.SoundEvent{},
+		Inspections:   inspections,
 	}
 	return frame, upd.epoch, upd.seq, nextPlots
 }

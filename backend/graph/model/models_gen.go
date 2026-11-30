@@ -131,6 +131,29 @@ type Frame struct {
 	PlotAppend []PlotPenDelta `json:"plotAppend"`
 	// Sound events since this subscriber's previous frame.
 	Sounds []SoundEvent `json:"sounds"`
+	// Agents opened with inspect or a click on the view. Variable values are
+	// current as of this frame. An empty list is no open inspector.
+	Inspections []Inspection `json:"inspections"`
+}
+
+// One turtle or patch the inspector is showing.
+type Inspection struct {
+	Kind  string `json:"kind"`
+	Who   *int   `json:"who,omitempty"`
+	Pxcor *int   `json:"pxcor,omitempty"`
+	Pycor *int   `json:"pycor,omitempty"`
+	Pzcor *int   `json:"pzcor,omitempty"`
+	Title string `json:"title"`
+	Dead  bool   `json:"dead"`
+	// True for the popup a later inspect replaces.
+	Focused   bool            `json:"focused"`
+	Variables []InspectionVar `json:"variables"`
+}
+
+// One line in the agent inspector.
+type InspectionVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type LibraryEntry struct {
