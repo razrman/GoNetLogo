@@ -525,6 +525,16 @@ export const Frames = `
         reset
         points { x y down }
       }
+      inspections {
+        kind
+        who
+        pxcor
+        pycor
+        pzcor
+        title
+        dead
+        variables { name value }
+      }
     }
   }
 `

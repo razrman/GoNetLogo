@@ -188,6 +188,20 @@ type Mutation {
   the override and wins for that setup.
   """
   setSeedOverride(sessionId: ID!, on: Boolean!): Session!
+  """
+  Pointer in the view, in world coordinates. down and inside are
+  mouse-down? and mouse-inside?. x and y are mouse-xcor and mouse-ycor.
+  Allowed while go is running. Moves should be throttled by the client.
+  """
+  setMouse(sessionId: ID!, down: Boolean!, inside: Boolean!, x: Float!, y: Float!): Boolean!
+  """
+  Open the agent inspector. kind is "turtle" (who) or "patch" (pxcor, pycor,
+  and pzcor). Allowed while go is running. The same list is what the
+  inspect primitive writes.
+  """
+  inspectAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
+  """Close one agent inspector opened by a click or by inspect."""
+  stopInspectingAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
 }
 
 type Subscription {
@@ -366,6 +380,29 @@ type Frame {
   A pen with nothing new is omitted. reset replaces that pen's samples.
   """
   plotAppend: [PlotPenDelta!]!
+  """
+  Agents opened with inspect or a click on the view. Variable values are
+  current as of this frame. An empty list is no open inspector.
+  """
+  inspections: [Inspection!]!
+}
+
+"""One turtle or patch the inspector is showing."""
+type Inspection {
+  kind: String!
+  who: Int
+  pxcor: Int
+  pycor: Int
+  pzcor: Int
+  title: String!
+  dead: Boolean!
+  variables: [InspectionVar!]!
+}
+
+"""One line in the agent inspector."""
+type InspectionVar {
+  name: String!
+  value: String!
 }
 
 """Axes and pens for one plot. The point history is not in this object."""

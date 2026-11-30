@@ -382,6 +382,7 @@ to test
   hubnet-fetch-message
   hubnet-broadcast "tag" 10
   hubnet-send "client" "tag" 20
+  crt 1
   inspect turtle 0
   stop-inspecting turtle 0
   stop-inspecting-dead-agents

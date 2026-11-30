@@ -147,8 +147,15 @@ func (vm *VM) primCmd(name string, args []Value, pos Pos) error {
 		"hubnet-plot", "__hubnet-plot",
 		"hubnet-broadcast", "hubnet-broadcast-message", "hubnet-send", "hubnet-send-follow",
 		"hubnet-send-watch", "hubnet-send-override", "hubnet-clear-override",
-		"inspect", "stop-inspecting", "stop-inspecting-dead-agents", "export-interface",
+		"export-interface",
 		"__set-line-thickness":
+		return nil
+	case "inspect":
+		return vm.inspect(args[0])
+	case "stop-inspecting":
+		return vm.stopInspecting(args[0])
+	case "stop-inspecting-dead-agents":
+		vm.stopInspectingDead()
 		return nil
 	case "clear-drawing", "cd":
 		w.ClearDrawing()
@@ -1131,10 +1138,14 @@ func (vm *VM) evalZero(name string, pos Pos) (Value, error) {
 		return Str(""), nil
 	case "hubnet-clients-list":
 		return List(), nil
-	case "mouse-down?", "mouse-inside?":
-		return Bool(false), nil
-	case "mouse-xcor", "mouse-ycor":
-		return Num(0), nil
+	case "mouse-down?":
+		return Bool(vm.mouseDown()), nil
+	case "mouse-inside?":
+		return Bool(vm.mouseInside()), nil
+	case "mouse-xcor":
+		return Num(vm.mouseX()), nil
+	case "mouse-ycor":
+		return Num(vm.mouseY()), nil
 	case "both-ends":
 		l, ok := vm.self.(*Link)
 		if !ok {

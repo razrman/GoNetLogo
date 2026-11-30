@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { assignBitmapSize, blitSource, softwareSurface, type SoftwareSurface } from './canvasSurface'
+import { useViewInput } from './Inspector'
+import { agentUnderPoint, clickNotDrag, clientToWorld } from './mouse'
 import type { TurtleShape, World } from './types'
-import { beginPatchBlit, canvasTransform, view2dPose, worldToScreen } from './view2d'
+import { beginPatchBlit, canvasTransform, view2dPose, worldToScreen, type View2DWorld } from './view2d'
 import { wrapSegments2D } from './wrapSegment'
 
 // Draw the patch grid, links, and turtles. NetLogo y grows upward and
@@ -11,6 +13,9 @@ export function WorldCanvas({ world }: { world: World | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const worldRef = useRef(world)
   worldRef.current = world
+  const input = useViewInput()
+  const press = useRef<{ x: number; y: number } | null>(null)
+  const last = useRef({ x: 0, y: 0 })
 
   useEffect(() => {
     const canvas = ref.current
@@ -39,11 +44,80 @@ export function WorldCanvas({ world }: { world: World | null }) {
     }
   }, [])
 
+  const pointOf = (event: { clientX: number; clientY: number }) => {
+    const canvas = ref.current
+    const current = worldRef.current
+    if (!canvas || !current || canvas.width === 0 || canvas.height === 0) return null
+    const rect = canvas.getBoundingClientRect()
+    const view: View2DWorld = {
+      minPxcor: current.minPxcor,
+      maxPxcor: current.maxPxcor,
+      minPycor: current.minPycor,
+      maxPycor: current.maxPycor,
+      perspective: current.perspective,
+      subject: current.subject,
+      subjectX: current.subjectX,
+      subjectY: current.subjectY,
+      turtles: current.turtles,
+    }
+    const point = clientToWorld(event.clientX, event.clientY, rect, canvas.width, canvas.height, view)
+    last.current = point
+    return { point, current }
+  }
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!input) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    press.current = { x: event.clientX, y: event.clientY }
+    const hit = pointOf(event)
+    if (!hit) return
+    input.mouse({ kind: 'down', down: true, inside: true, x: hit.point.x, y: hit.point.y })
+  }
+
+  const overCanvas = (event: { clientX: number; clientY: number }) => {
+    const canvas = ref.current
+    if (!canvas) return false
+    const rect = canvas.getBoundingClientRect()
+    return event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom
+  }
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!input) return
+    const hit = pointOf(event)
+    if (!hit) return
+    input.mouse({ kind: 'move', down: press.current != null, inside: overCanvas(event), x: hit.point.x, y: hit.point.y })
+  }
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const api = input
+    const start = press.current
+    press.current = null
+    if (!api) return
+    const hit = pointOf(event)
+    const x = hit?.point.x ?? last.current.x
+    const y = hit?.point.y ?? last.current.y
+    const over = overCanvas(event)
+    api.mouse({ kind: 'up', down: false, inside: over, x, y })
+    if (!over || !hit || !start || !clickNotDrag(event.clientX - start.x, event.clientY - start.y)) return
+    const target = agentUnderPoint(x, y, hit.current.turtles, hit.current, hit.current.minPzcor ?? 0)
+    if (target) api.inspect(target)
+  }
+
+  const onPointerLeave = () => {
+    if (!input || press.current) return
+    input.mouse({ kind: 'leave', down: false, inside: false, x: last.current.x, y: last.current.y })
+  }
+
   return (
     <canvas
       ref={ref}
       className="world"
       aria-label="World view"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onPointerLeave={onPointerLeave}
     />
   )
 }

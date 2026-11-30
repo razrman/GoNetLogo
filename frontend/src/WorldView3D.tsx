@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useViewInput } from './Inspector'
+import { hitPlaneZ, insidePatchGrid, nearestScreenAgent, patchCorner, clickNotDrag, type MouseSample } from './mouse'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -38,6 +40,7 @@ export default function WorldView3D({ world }: { world: World }) {
   const [showPatches, setShowPatches] = useState(true)
   // Without WebGL, fall back to the server's top-down projection.
   const [failed] = useState(() => !webglAvailable())
+  const input = useViewInput()
 
   useEffect(() => {
     worldRef.current = world
@@ -71,6 +74,10 @@ export default function WorldView3D({ world }: { world: World }) {
       sceneRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    sceneRef.current?.setPointer(input)
+  }, [input])
 
   useEffect(() => {
     sceneRef.current?.setPatchesVisible(showPatches)
@@ -151,6 +158,11 @@ class Scene3D {
   private color = new THREE.Color()
 
   private wrap: HTMLDivElement
+  private pointer: { mouse: (sample: MouseSample) => void; inspect: (target: { kind: 'turtle' | 'patch'; who?: number; pxcor?: number; pycor?: number; pzcor?: number }) => void } | null = null
+  private press: { x: number; y: number } | null = null
+  private lastPoint = { x: 0, y: 0 }
+  private raycaster = new THREE.Raycaster()
+  private pointerNdc = new THREE.Vector2()
 
   constructor(wrap: HTMLDivElement) {
     this.wrap = wrap
@@ -174,6 +186,10 @@ class Scene3D {
     // pans on shift/ctrl/meta + left drag.
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
     this.controls.screenSpacePanning = true
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown)
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove)
+    this.renderer.domElement.addEventListener('pointerup', this.onPointerUp)
+    this.renderer.domElement.addEventListener('pointerleave', this.onPointerLeave)
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 1.6))
     const sun = new THREE.DirectionalLight(0xffffff, 1.4)
@@ -238,7 +254,83 @@ class Scene3D {
     this.labels.render(this.scene, this.camera)
   }
 
+  setPointer(pointer: Scene3D['pointer']) {
+    this.pointer = pointer
+  }
+
+  private onPointerDown = (event: PointerEvent) => {
+    this.press = { x: event.clientX, y: event.clientY }
+    this.emitPointer(event, 'down', true, true)
+  }
+
+  private onPointerMove = (event: PointerEvent) => {
+    this.emitPointer(event, 'move', this.press != null, true)
+  }
+
+  private onPointerUp = (event: PointerEvent) => {
+    const start = this.press
+    this.press = null
+    const hit = this.emitPointer(event, 'up', false, true)
+    if (!start || !this.pointer || !hit || !clickNotDrag(event.clientX - start.x, event.clientY - start.y)) return
+    const world = this.painted
+    if (!world) return
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const agents = world.turtles.flatMap((turtle) => {
+      if (turtle.hidden) return []
+      const projected = new THREE.Vector3(turtle.x, turtle.y, turtle.z ?? 0).project(this.camera)
+      if (projected.z < -1 || projected.z > 1) return []
+      return [{
+        who: turtle.who,
+        sx: (projected.x * 0.5 + 0.5) * rect.width,
+        sy: (-projected.y * 0.5 + 0.5) * rect.height,
+      }]
+    })
+    const who = nearestScreenAgent(event.clientX - rect.left, event.clientY - rect.top, agents, 16)
+    if (who != null) {
+      this.pointer.inspect({ kind: 'turtle', who })
+      return
+    }
+    const planeZ = ((world.minPzcor ?? 0) + (world.maxPzcor ?? 0)) / 2
+    if (!insidePatchGrid(hit.x, hit.y, world)) return
+    const patch = patchCorner(hit.x, hit.y)
+    this.pointer.inspect({ kind: 'patch', pxcor: patch.pxcor, pycor: patch.pycor, pzcor: Math.floor(planeZ + 0.5) })
+  }
+
+  private onPointerLeave = () => {
+    if (this.press || !this.pointer) return
+    this.pointer.mouse({ kind: 'leave', down: false, inside: false, x: this.lastPoint.x, y: this.lastPoint.y })
+  }
+
+  private emitPointer(event: PointerEvent, kind: MouseSample['kind'], down: boolean, over: boolean): { x: number; y: number } | null {
+    const world = this.painted
+    const api = this.pointer
+    if (!world || !api) return null
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    this.pointerNdc.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    )
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+    const origin = this.raycaster.ray.origin
+    const dir = this.raycaster.ray.direction
+    const planeZ = ((world.minPzcor ?? 0) + (world.maxPzcor ?? 0)) / 2
+    const hit = hitPlaneZ(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, planeZ)
+    if (!hit) {
+      if (kind !== 'move') api.mouse({ kind, down, inside: false, x: this.lastPoint.x, y: this.lastPoint.y })
+      return null
+    }
+    this.lastPoint = hit
+    api.mouse({ kind, down, inside: over, x: hit.x, y: hit.y })
+    return hit
+  }
+
   dispose() {
+    const canvas = this.renderer.domElement
+    canvas.removeEventListener('pointerdown', this.onPointerDown)
+    canvas.removeEventListener('pointermove', this.onPointerMove)
+    canvas.removeEventListener('pointerup', this.onPointerUp)
+    canvas.removeEventListener('pointerleave', this.onPointerLeave)
     this.controls.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()

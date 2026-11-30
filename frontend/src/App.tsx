@@ -69,6 +69,7 @@ import { InfoView } from './InfoTab'
 import { LibraryBrowser } from './LibraryBrowser'
 import { parentFolder, readLastModelPath, writeLastModelPath } from './libraryMemory'
 import { readSeedOverride, rngSeedError, rngSeedForApply, seedControlState, writeSeedOverride } from './rngSeed'
+import { ViewInput } from './Inspector'
 import { PopoutRoot, PopoutSlot } from './PopoutView'
 import { bindSessionEnd, bindSessionHeartbeat, clearStoredSession, postSessionEnd, postSessionHeartbeat, presentCreateSessionError, readStoredSession, sessionMark, writeStoredSession } from './sessionLife'
 import { worldGeometryChanged, worldSizeLockedMessage } from './runLock'
@@ -1104,6 +1105,7 @@ export function App() {
   const showPanel = (next: AuthView) => setHistory((stack) => pushPanel(stack, next))
   const hidePanel = () => setHistory((stack) => closePanel(stack))
   return (
+    <ViewInput sessionId={sessionId} inspections={frame?.inspections ?? []}>
     <PopoutRoot world={frame?.world ?? null}>
     <div className="app">
       <header className="topbar">
@@ -1639,6 +1641,7 @@ export function App() {
       )}
     </div>
     </PopoutRoot>
+    </ViewInput>
   )
 }
 

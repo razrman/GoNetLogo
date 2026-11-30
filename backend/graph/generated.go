@@ -118,6 +118,7 @@ type ComplexityRoot struct {
 		DroppedSlow   func(childComplexity int) int
 		FrameRateCap  func(childComplexity int) int
 		HasOutput     func(childComplexity int) int
+		Inspections   func(childComplexity int) int
 		Log           func(childComplexity int) int
 		OutputAppend  func(childComplexity int) int
 		OutputEpoch   func(childComplexity int) int
@@ -136,6 +137,22 @@ type ComplexityRoot struct {
 		Tps           func(childComplexity int) int
 		Widgets       func(childComplexity int) int
 		World         func(childComplexity int) int
+	}
+
+	Inspection struct {
+		Dead      func(childComplexity int) int
+		Kind      func(childComplexity int) int
+		Pxcor     func(childComplexity int) int
+		Pycor     func(childComplexity int) int
+		Pzcor     func(childComplexity int) int
+		Title     func(childComplexity int) int
+		Variables func(childComplexity int) int
+		Who       func(childComplexity int) int
+	}
+
+	InspectionVar struct {
+		Name  func(childComplexity int) int
+		Value func(childComplexity int) int
 	}
 
 	LibraryEntry struct {
@@ -170,31 +187,34 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		CreateSession   func(childComplexity int, model string) int
-		GenerateRngSeed func(childComplexity int, sessionID string) int
-		Go              func(childComplexity int, sessionID string) int
-		LoadModel       func(childComplexity int, sessionID string, model string) int
-		LoadModelFile   func(childComplexity int, sessionID string, path string) int
-		LoadModelSource func(childComplexity int, sessionID string, filename string, source string) int
-		PressButton     func(childComplexity int, sessionID string, index int) int
-		RunCommand      func(childComplexity int, sessionID string, text string) int
-		SetChooser      func(childComplexity int, sessionID string, index int, current int) int
-		SetCode         func(childComplexity int, sessionID string, code string) int
-		SetDynamics     func(childComplexity int, sessionID string, definition string) int
-		SetDynamicsDt   func(childComplexity int, sessionID string, dt string) int
-		SetFrameRate    func(childComplexity int, sessionID string, fps int) int
-		SetInput        func(childComplexity int, sessionID string, index int, text string) int
-		SetSeedOverride func(childComplexity int, sessionID string, on bool) int
-		SetSlider       func(childComplexity int, sessionID string, index int, value float64) int
-		SetSpeed        func(childComplexity int, sessionID string, speed float64) int
-		SetSwitch       func(childComplexity int, sessionID string, index int, on bool) int
-		SetViewUpdates  func(childComplexity int, sessionID string, mode string) int
-		SetWidgetYaml   func(childComplexity int, sessionID string, yaml string) int
-		SetWidgets      func(childComplexity int, sessionID string, text string) int
-		SetWorld        func(childComplexity int, sessionID string, minPxcor int, maxPxcor int, minPycor int, maxPycor int, patchSize float64, wrapX bool, wrapY bool, minPzcor *int, maxPzcor *int, wrapZ *bool, rngSeed *string, seedOverride *bool) int
-		Setup           func(childComplexity int, sessionID string) int
-		Step            func(childComplexity int, sessionID string) int
-		Stop            func(childComplexity int, sessionID string) int
+		CreateSession       func(childComplexity int, model string) int
+		GenerateRngSeed     func(childComplexity int, sessionID string) int
+		Go                  func(childComplexity int, sessionID string) int
+		InspectAgent        func(childComplexity int, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) int
+		LoadModel           func(childComplexity int, sessionID string, model string) int
+		LoadModelFile       func(childComplexity int, sessionID string, path string) int
+		LoadModelSource     func(childComplexity int, sessionID string, filename string, source string) int
+		PressButton         func(childComplexity int, sessionID string, index int) int
+		RunCommand          func(childComplexity int, sessionID string, text string) int
+		SetChooser          func(childComplexity int, sessionID string, index int, current int) int
+		SetCode             func(childComplexity int, sessionID string, code string) int
+		SetDynamics         func(childComplexity int, sessionID string, definition string) int
+		SetDynamicsDt       func(childComplexity int, sessionID string, dt string) int
+		SetFrameRate        func(childComplexity int, sessionID string, fps int) int
+		SetInput            func(childComplexity int, sessionID string, index int, text string) int
+		SetMouse            func(childComplexity int, sessionID string, down bool, inside bool, x float64, y float64) int
+		SetSeedOverride     func(childComplexity int, sessionID string, on bool) int
+		SetSlider           func(childComplexity int, sessionID string, index int, value float64) int
+		SetSpeed            func(childComplexity int, sessionID string, speed float64) int
+		SetSwitch           func(childComplexity int, sessionID string, index int, on bool) int
+		SetViewUpdates      func(childComplexity int, sessionID string, mode string) int
+		SetWidgetYaml       func(childComplexity int, sessionID string, yaml string) int
+		SetWidgets          func(childComplexity int, sessionID string, text string) int
+		SetWorld            func(childComplexity int, sessionID string, minPxcor int, maxPxcor int, minPycor int, maxPycor int, patchSize float64, wrapX bool, wrapY bool, minPzcor *int, maxPzcor *int, wrapZ *bool, rngSeed *string, seedOverride *bool) int
+		Setup               func(childComplexity int, sessionID string) int
+		Step                func(childComplexity int, sessionID string) int
+		Stop                func(childComplexity int, sessionID string) int
+		StopInspectingAgent func(childComplexity int, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) int
 	}
 
 	Observer3D struct {
@@ -447,6 +467,9 @@ type MutationResolver interface {
 	SetWorld(ctx context.Context, sessionID string, minPxcor int, maxPxcor int, minPycor int, maxPycor int, patchSize float64, wrapX bool, wrapY bool, minPzcor *int, maxPzcor *int, wrapZ *bool, rngSeed *string, seedOverride *bool) (*model.Session, error)
 	GenerateRngSeed(ctx context.Context, sessionID string) (string, error)
 	SetSeedOverride(ctx context.Context, sessionID string, on bool) (*model.Session, error)
+	SetMouse(ctx context.Context, sessionID string, down bool, inside bool, x float64, y float64) (bool, error)
+	InspectAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) (bool, error)
+	StopInspectingAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) (bool, error)
 }
 type QueryResolver interface {
 	Models(ctx context.Context) ([]string, error)
@@ -808,6 +831,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.Frame.HasOutput(childComplexity), true
 
+	case "Frame.inspections":
+		if e.complexity.Frame.Inspections == nil {
+			break
+		}
+
+		return e.complexity.Frame.Inspections(childComplexity), true
+
 	case "Frame.log":
 		if e.complexity.Frame.Log == nil {
 			break
@@ -933,6 +963,76 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.Frame.World(childComplexity), true
+
+	case "Inspection.dead":
+		if e.complexity.Inspection.Dead == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Dead(childComplexity), true
+
+	case "Inspection.kind":
+		if e.complexity.Inspection.Kind == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Kind(childComplexity), true
+
+	case "Inspection.pxcor":
+		if e.complexity.Inspection.Pxcor == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Pxcor(childComplexity), true
+
+	case "Inspection.pycor":
+		if e.complexity.Inspection.Pycor == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Pycor(childComplexity), true
+
+	case "Inspection.pzcor":
+		if e.complexity.Inspection.Pzcor == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Pzcor(childComplexity), true
+
+	case "Inspection.title":
+		if e.complexity.Inspection.Title == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Title(childComplexity), true
+
+	case "Inspection.variables":
+		if e.complexity.Inspection.Variables == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Variables(childComplexity), true
+
+	case "Inspection.who":
+		if e.complexity.Inspection.Who == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Who(childComplexity), true
+
+	case "InspectionVar.name":
+		if e.complexity.InspectionVar.Name == nil {
+			break
+		}
+
+		return e.complexity.InspectionVar.Name(childComplexity), true
+
+	case "InspectionVar.value":
+		if e.complexity.InspectionVar.Value == nil {
+			break
+		}
+
+		return e.complexity.InspectionVar.Value(childComplexity), true
 
 	case "LibraryEntry.directory":
 		if e.complexity.LibraryEntry.Directory == nil {
@@ -1103,6 +1203,18 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.Mutation.Go(childComplexity, args["sessionId"].(string)), true
 
+	case "Mutation.inspectAgent":
+		if e.complexity.Mutation.InspectAgent == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_inspectAgent_args(context.TODO(), rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.InspectAgent(childComplexity, args["sessionId"].(string), args["kind"].(string), args["who"].(*int), args["pxcor"].(*int), args["pycor"].(*int), args["pzcor"].(*int)), true
+
 	case "Mutation.loadModel":
 		if e.complexity.Mutation.LoadModel == nil {
 			break
@@ -1235,6 +1347,18 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.Mutation.SetInput(childComplexity, args["sessionId"].(string), args["index"].(int), args["text"].(string)), true
 
+	case "Mutation.setMouse":
+		if e.complexity.Mutation.SetMouse == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setMouse_args(context.TODO(), rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.SetMouse(childComplexity, args["sessionId"].(string), args["down"].(bool), args["inside"].(bool), args["x"].(float64), args["y"].(float64)), true
+
 	case "Mutation.setSeedOverride":
 		if e.complexity.Mutation.SetSeedOverride == nil {
 			break
@@ -1366,6 +1490,18 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.Mutation.Stop(childComplexity, args["sessionId"].(string)), true
+
+	case "Mutation.stopInspectingAgent":
+		if e.complexity.Mutation.StopInspectingAgent == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_stopInspectingAgent_args(context.TODO(), rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.StopInspectingAgent(childComplexity, args["sessionId"].(string), args["kind"].(string), args["who"].(*int), args["pxcor"].(*int), args["pycor"].(*int), args["pzcor"].(*int)), true
 
 	case "Observer3D.revision":
 		if e.complexity.Observer3D.Revision == nil {
@@ -2933,6 +3069,20 @@ type Mutation {
   the override and wins for that setup.
   """
   setSeedOverride(sessionId: ID!, on: Boolean!): Session!
+  """
+  Pointer in the view, in world coordinates. down and inside are
+  mouse-down? and mouse-inside?. x and y are mouse-xcor and mouse-ycor.
+  Allowed while go is running. Moves should be throttled by the client.
+  """
+  setMouse(sessionId: ID!, down: Boolean!, inside: Boolean!, x: Float!, y: Float!): Boolean!
+  """
+  Open the agent inspector. kind is "turtle" (who) or "patch" (pxcor, pycor,
+  and pzcor). Allowed while go is running. The same list is what the
+  inspect primitive writes.
+  """
+  inspectAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
+  """Close one agent inspector opened by a click or by inspect."""
+  stopInspectingAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
 }
 
 type Subscription {
@@ -3111,6 +3261,29 @@ type Frame {
   A pen with nothing new is omitted. reset replaces that pen's samples.
   """
   plotAppend: [PlotPenDelta!]!
+  """
+  Agents opened with inspect or a click on the view. Variable values are
+  current as of this frame. An empty list is no open inspector.
+  """
+  inspections: [Inspection!]!
+}
+
+"""One turtle or patch the inspector is showing."""
+type Inspection {
+  kind: String!
+  who: Int
+  pxcor: Int
+  pycor: Int
+  pzcor: Int
+  title: String!
+  dead: Boolean!
+  variables: [InspectionVar!]!
+}
+
+"""One line in the agent inspector."""
+type InspectionVar {
+  name: String!
+  value: String!
 }
 
 """Axes and pens for one plot. The point history is not in this object."""
@@ -3525,6 +3698,66 @@ func (ec *executionContext) field_Mutation_go_args(ctx context.Context, rawArgs 
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_inspectAgent_args(ctx context.Context, rawArgs map[string]interface{}) (map[string]interface{}, error) {
+	var err error
+	args := map[string]interface{}{}
+	var arg0 string
+	if tmp, ok := rawArgs["sessionId"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sessionId"))
+		arg0, err = ec.unmarshalNID2string(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["sessionId"] = arg0
+	var arg1 string
+	if tmp, ok := rawArgs["kind"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
+		arg1, err = ec.unmarshalNString2string(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["kind"] = arg1
+	var arg2 *int
+	if tmp, ok := rawArgs["who"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("who"))
+		arg2, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["who"] = arg2
+	var arg3 *int
+	if tmp, ok := rawArgs["pxcor"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pxcor"))
+		arg3, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["pxcor"] = arg3
+	var arg4 *int
+	if tmp, ok := rawArgs["pycor"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pycor"))
+		arg4, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["pycor"] = arg4
+	var arg5 *int
+	if tmp, ok := rawArgs["pzcor"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pzcor"))
+		arg5, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["pzcor"] = arg5
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_loadModelFile_args(ctx context.Context, rawArgs map[string]interface{}) (map[string]interface{}, error) {
 	var err error
 	args := map[string]interface{}{}
@@ -3813,6 +4046,57 @@ func (ec *executionContext) field_Mutation_setInput_args(ctx context.Context, ra
 		}
 	}
 	args["text"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setMouse_args(ctx context.Context, rawArgs map[string]interface{}) (map[string]interface{}, error) {
+	var err error
+	args := map[string]interface{}{}
+	var arg0 string
+	if tmp, ok := rawArgs["sessionId"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sessionId"))
+		arg0, err = ec.unmarshalNID2string(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["sessionId"] = arg0
+	var arg1 bool
+	if tmp, ok := rawArgs["down"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("down"))
+		arg1, err = ec.unmarshalNBoolean2bool(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["down"] = arg1
+	var arg2 bool
+	if tmp, ok := rawArgs["inside"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("inside"))
+		arg2, err = ec.unmarshalNBoolean2bool(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["inside"] = arg2
+	var arg3 float64
+	if tmp, ok := rawArgs["x"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("x"))
+		arg3, err = ec.unmarshalNFloat2float64(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["x"] = arg3
+	var arg4 float64
+	if tmp, ok := rawArgs["y"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("y"))
+		arg4, err = ec.unmarshalNFloat2float64(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["y"] = arg4
 	return args, nil
 }
 
@@ -4152,6 +4436,66 @@ func (ec *executionContext) field_Mutation_step_args(ctx context.Context, rawArg
 		}
 	}
 	args["sessionId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_stopInspectingAgent_args(ctx context.Context, rawArgs map[string]interface{}) (map[string]interface{}, error) {
+	var err error
+	args := map[string]interface{}{}
+	var arg0 string
+	if tmp, ok := rawArgs["sessionId"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sessionId"))
+		arg0, err = ec.unmarshalNID2string(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["sessionId"] = arg0
+	var arg1 string
+	if tmp, ok := rawArgs["kind"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kind"))
+		arg1, err = ec.unmarshalNString2string(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["kind"] = arg1
+	var arg2 *int
+	if tmp, ok := rawArgs["who"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("who"))
+		arg2, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["who"] = arg2
+	var arg3 *int
+	if tmp, ok := rawArgs["pxcor"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pxcor"))
+		arg3, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["pxcor"] = arg3
+	var arg4 *int
+	if tmp, ok := rawArgs["pycor"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pycor"))
+		arg4, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["pycor"] = arg4
+	var arg5 *int
+	if tmp, ok := rawArgs["pzcor"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pzcor"))
+		arg5, err = ec.unmarshalOInt2ᚖint(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["pzcor"] = arg5
 	return args, nil
 }
 
@@ -7408,6 +7752,502 @@ func (ec *executionContext) fieldContext_Frame_plotAppend(_ context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _Frame_inspections(ctx context.Context, field graphql.CollectedField, obj *model.Frame) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Frame_inspections(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Inspections, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]model.Inspection)
+	fc.Result = res
+	return ec.marshalNInspection2ᚕgonetlogoᚋbackendᚋgraphᚋmodelᚐInspectionᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Frame_inspections(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Frame",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "kind":
+				return ec.fieldContext_Inspection_kind(ctx, field)
+			case "who":
+				return ec.fieldContext_Inspection_who(ctx, field)
+			case "pxcor":
+				return ec.fieldContext_Inspection_pxcor(ctx, field)
+			case "pycor":
+				return ec.fieldContext_Inspection_pycor(ctx, field)
+			case "pzcor":
+				return ec.fieldContext_Inspection_pzcor(ctx, field)
+			case "title":
+				return ec.fieldContext_Inspection_title(ctx, field)
+			case "dead":
+				return ec.fieldContext_Inspection_dead(ctx, field)
+			case "variables":
+				return ec.fieldContext_Inspection_variables(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Inspection", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_kind(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_kind(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Kind, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_who(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_who(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Who, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*int)
+	fc.Result = res
+	return ec.marshalOInt2ᚖint(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_who(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_pxcor(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_pxcor(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Pxcor, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*int)
+	fc.Result = res
+	return ec.marshalOInt2ᚖint(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_pxcor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_pycor(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_pycor(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Pycor, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*int)
+	fc.Result = res
+	return ec.marshalOInt2ᚖint(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_pycor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_pzcor(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_pzcor(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Pzcor, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*int)
+	fc.Result = res
+	return ec.marshalOInt2ᚖint(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_pzcor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_title(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_title(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Title, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_dead(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_dead(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Dead, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_dead(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_variables(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_variables(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Variables, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]model.InspectionVar)
+	fc.Result = res
+	return ec.marshalNInspectionVar2ᚕgonetlogoᚋbackendᚋgraphᚋmodelᚐInspectionVarᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_variables(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "name":
+				return ec.fieldContext_InspectionVar_name(ctx, field)
+			case "value":
+				return ec.fieldContext_InspectionVar_value(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type InspectionVar", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InspectionVar_name(ctx context.Context, field graphql.CollectedField, obj *model.InspectionVar) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_InspectionVar_name(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Name, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_InspectionVar_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InspectionVar",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _InspectionVar_value(ctx context.Context, field graphql.CollectedField, obj *model.InspectionVar) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_InspectionVar_value(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Value, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_InspectionVar_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "InspectionVar",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _LibraryEntry_name(ctx context.Context, field graphql.CollectedField, obj *model.LibraryEntry) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_LibraryEntry_name(ctx, field)
 	if err != nil {
@@ -10606,6 +11446,171 @@ func (ec *executionContext) fieldContext_Mutation_setSeedOverride(ctx context.Co
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_setSeedOverride_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_setMouse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_setMouse(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().SetMouse(rctx, fc.Args["sessionId"].(string), fc.Args["down"].(bool), fc.Args["inside"].(bool), fc.Args["x"].(float64), fc.Args["y"].(float64))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_setMouse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setMouse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_inspectAgent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_inspectAgent(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().InspectAgent(rctx, fc.Args["sessionId"].(string), fc.Args["kind"].(string), fc.Args["who"].(*int), fc.Args["pxcor"].(*int), fc.Args["pycor"].(*int), fc.Args["pzcor"].(*int))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_inspectAgent(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_inspectAgent_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_stopInspectingAgent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_stopInspectingAgent(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().StopInspectingAgent(rctx, fc.Args["sessionId"].(string), fc.Args["kind"].(string), fc.Args["who"].(*int), fc.Args["pxcor"].(*int), fc.Args["pycor"].(*int), fc.Args["pzcor"].(*int))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_stopInspectingAgent(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_stopInspectingAgent_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -14479,6 +15484,8 @@ func (ec *executionContext) fieldContext_Subscription_frames(ctx context.Context
 				return ec.fieldContext_Frame_plots(ctx, field)
 			case "plotAppend":
 				return ec.fieldContext_Frame_plotAppend(ctx, field)
+			case "inspections":
+				return ec.fieldContext_Frame_inspections(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Frame", field.Name)
 		},
@@ -21315,6 +22322,117 @@ func (ec *executionContext) _Frame(ctx context.Context, sel ast.SelectionSet, ob
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "inspections":
+			out.Values[i] = ec._Frame_inspections(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var inspectionImplementors = []string{"Inspection"}
+
+func (ec *executionContext) _Inspection(ctx context.Context, sel ast.SelectionSet, obj *model.Inspection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, inspectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Inspection")
+		case "kind":
+			out.Values[i] = ec._Inspection_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "who":
+			out.Values[i] = ec._Inspection_who(ctx, field, obj)
+		case "pxcor":
+			out.Values[i] = ec._Inspection_pxcor(ctx, field, obj)
+		case "pycor":
+			out.Values[i] = ec._Inspection_pycor(ctx, field, obj)
+		case "pzcor":
+			out.Values[i] = ec._Inspection_pzcor(ctx, field, obj)
+		case "title":
+			out.Values[i] = ec._Inspection_title(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "dead":
+			out.Values[i] = ec._Inspection_dead(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "variables":
+			out.Values[i] = ec._Inspection_variables(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var inspectionVarImplementors = []string{"InspectionVar"}
+
+func (ec *executionContext) _InspectionVar(ctx context.Context, sel ast.SelectionSet, obj *model.InspectionVar) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, inspectionVarImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InspectionVar")
+		case "name":
+			out.Values[i] = ec._InspectionVar_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._InspectionVar_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -21756,6 +22874,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "setSeedOverride":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_setSeedOverride(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setMouse":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setMouse(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "inspectAgent":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_inspectAgent(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "stopInspectingAgent":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_stopInspectingAgent(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -23918,6 +25057,102 @@ func (ec *executionContext) marshalNID2string(ctx context.Context, sel ast.Selec
 		}
 	}
 	return res
+}
+
+func (ec *executionContext) marshalNInspection2gonetlogoᚋbackendᚋgraphᚋmodelᚐInspection(ctx context.Context, sel ast.SelectionSet, v model.Inspection) graphql.Marshaler {
+	return ec._Inspection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNInspection2ᚕgonetlogoᚋbackendᚋgraphᚋmodelᚐInspectionᚄ(ctx context.Context, sel ast.SelectionSet, v []model.Inspection) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNInspection2gonetlogoᚋbackendᚋgraphᚋmodelᚐInspection(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNInspectionVar2gonetlogoᚋbackendᚋgraphᚋmodelᚐInspectionVar(ctx context.Context, sel ast.SelectionSet, v model.InspectionVar) graphql.Marshaler {
+	return ec._InspectionVar(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNInspectionVar2ᚕgonetlogoᚋbackendᚋgraphᚋmodelᚐInspectionVarᚄ(ctx context.Context, sel ast.SelectionSet, v []model.InspectionVar) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNInspectionVar2gonetlogoᚋbackendᚋgraphᚋmodelᚐInspectionVar(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) unmarshalNInt2int(ctx context.Context, v interface{}) (int, error) {
