@@ -79,6 +79,8 @@ export const inspectorPopoutCss = `
   border-radius: 0;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  container-type: inline-size;
+  container-name: inspector;
 }
 .inspector-popup header {
   flex: 0 0 auto;
@@ -116,17 +118,99 @@ export const inspectorPopoutCss = `
   cursor: pointer;
 }
 .inspector-body { min-height: 0; overflow: auto; }
-.inspector-popup table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.inspector-popup th, .inspector-popup td {
+.inspector-vars { font-size: 0.875rem; line-height: 1.35; }
+.inspector-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.inspector-row[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
+.inspector-row[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container inspector (max-width: 24rem) {
+  .inspector-row[data-n="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container inspector (max-width: 16rem) {
+  .inspector-row[data-n="2"],
+  .inspector-row[data-n="3"] { grid-template-columns: minmax(0, 1fr); }
+}
+.inspector-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--line);
-  vertical-align: top;
 }
-.inspector-popup th { width: 42%; text-align: left; font-weight: 500; color: var(--muted); }
-.inspector-popup td { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.inspector-popup tr:last-child th, .inspector-popup tr:last-child td { border-bottom: 0; }
+.inspector-name { color: var(--muted); font-weight: 500; }
+.inspector-value { text-align: right; font-variant-numeric: tabular-nums; }
+.inspector-row:last-child .inspector-pair { border-bottom: 0; }
 .inspector-dead { margin: 0; padding: 12px; color: var(--muted); }
 `
+
+export type InspectorField = { name: string; value: string }
+
+// Built-in variables that belong on one row, in this order. A missing
+// member (pzcor on a 2D patch, for example) is left out.
+const inspectorGroups: readonly (readonly string[])[] = [
+  ['xcor', 'ycor', 'heading'],
+  ['zcor', 'pitch', 'roll'],
+  ['color', 'shape', 'size'],
+  ['label', 'label-color'],
+  ['hidden?', 'breed'],
+  ['pen-size', 'pen-mode'],
+  ['pxcor', 'pycor', 'pzcor'],
+  ['pcolor', 'plabel', 'plabel-color'],
+]
+
+const inspectorGroupOf = new Map<string, readonly string[]>()
+for (const group of inspectorGroups) {
+  for (const name of group) inspectorGroupOf.set(name, group)
+}
+
+// groupInspectorVariables puts related variables on one row, at most
+// three. Known groups stay together even when the list has them apart.
+// Consecutive turtles-own or breed-own names that share a prefix or a
+// suffix (energy-in / energy-out) share a row too. Anything else is alone.
+export function groupInspectorVariables(variables: readonly InspectorField[]): InspectorField[][] {
+  const byName = new Map(variables.map((field) => [field.name, field]))
+  const used = new Set<string>()
+  const rows: InspectorField[][] = []
+  for (let i = 0; i < variables.length; i++) {
+    const field = variables[i]
+    if (!field || used.has(field.name)) continue
+    const known = inspectorGroupOf.get(field.name)
+    if (known) {
+      const row = known.flatMap((name) => {
+        const member = byName.get(name)
+        if (!member || used.has(name)) return []
+        used.add(name)
+        return [member]
+      })
+      if (row.length > 0) rows.push(row)
+      continue
+    }
+    const row = [field]
+    used.add(field.name)
+    for (let j = i + 1; j < variables.length && row.length < 3; j++) {
+      const next = variables[j]
+      if (!next || used.has(next.name) || inspectorGroupOf.has(next.name)) break
+      if (!sharedOwnAffix(row.map((item) => item.name).concat(next.name))) break
+      row.push(next)
+      used.add(next.name)
+      i = j
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
+// Names such as energy-in and energy-out share the prefix "energy".
+// in-energy and out-energy share the suffix "energy". A single word does not.
+function sharedOwnAffix(names: readonly string[]): boolean {
+  if (names.length < 2) return true
+  const parts = names.map((name) => name.split('-'))
+  if (parts.some((bits) => bits.length < 2 || bits.some((bit) => bit === ''))) return false
+  const prefix = parts[0]?.[0]
+  const suffix = parts[0]?.[parts[0].length - 1]
+  const samePrefix = prefix !== '' && parts.every((bits) => bits[0] === prefix)
+  const sameSuffix = suffix !== '' && parts.every((bits) => bits[bits.length - 1] === suffix)
+  return samePrefix || sameSuffix
+}
 
 function clampInspectorAxis(offset: number, size: number, view: number, margin: number): number {
   const min = margin - view / 2 + size / 2

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   clampInspectorOffset,
+  groupInspectorVariables,
   inspectorMaxHeight,
   inspectorPopoutCss,
   inspectorTitle,
@@ -34,6 +35,81 @@ test('a popped-out view hosts the inspector in that window', () => {
   assert.match(inspectorPopoutCss, /#gonetlogo-inspectors/)
   assert.match(inspectorPopoutCss, /\.inspector-popup/)
   assert.match(inspectorPopoutCss, /border-radius: 0/)
+})
+
+test('related inspector variables share a row, up to three', () => {
+  const turtle = groupInspectorVariables([
+    { name: 'who', value: '0' },
+    { name: 'color', value: 'blue' },
+    { name: 'heading', value: '90' },
+    { name: 'xcor', value: '1' },
+    { name: 'ycor', value: '2' },
+    { name: 'zcor', value: '3' },
+    { name: 'pitch', value: '0' },
+    { name: 'roll', value: '0' },
+    { name: 'shape', value: 'default' },
+    { name: 'label', value: '' },
+    { name: 'label-color', value: '9.9' },
+    { name: 'breed', value: 'turtles' },
+    { name: 'hidden?', value: 'false' },
+    { name: 'size', value: '1' },
+    { name: 'pen-size', value: '1' },
+    { name: 'pen-mode', value: 'up' },
+    { name: 'energy-in', value: '1' },
+    { name: 'energy-out', value: '2' },
+    { name: 'age', value: '4' },
+  ])
+  const names = turtle.map((row) => row.map((field) => field.name))
+  assert.deepEqual(names, [
+    ['who'],
+    ['color', 'shape', 'size'],
+    ['xcor', 'ycor', 'heading'],
+    ['zcor', 'pitch', 'roll'],
+    ['label', 'label-color'],
+    ['hidden?', 'breed'],
+    ['pen-size', 'pen-mode'],
+    ['energy-in', 'energy-out'],
+    ['age'],
+  ])
+  const patch = groupInspectorVariables([
+    { name: 'pxcor', value: '3' },
+    { name: 'pycor', value: '-2' },
+    { name: 'pzcor', value: '1' },
+    { name: 'pcolor', value: '55' },
+    { name: 'plabel', value: '' },
+    { name: 'plabel-color', value: '9.9' },
+    { name: 'moisture', value: '0' },
+  ])
+  assert.deepEqual(patch.map((row) => row.map((field) => field.name)), [
+    ['pxcor', 'pycor', 'pzcor'],
+    ['pcolor', 'plabel', 'plabel-color'],
+    ['moisture'],
+  ])
+  const flat = groupInspectorVariables([
+    { name: 'pxcor', value: '0' },
+    { name: 'pycor', value: '0' },
+    { name: 'pcolor', value: '0' },
+  ])
+  assert.deepEqual(flat.map((row) => row.map((field) => field.name)), [
+    ['pxcor', 'pycor'],
+    ['pcolor'],
+  ])
+  const split = groupInspectorVariables([
+    { name: 'energy-in', value: '1' },
+    { name: 'speed', value: '2' },
+    { name: 'energy-out', value: '3' },
+    { name: 'flow-a', value: '1' },
+    { name: 'flow-b', value: '2' },
+    { name: 'flow-c', value: '3' },
+    { name: 'flow-d', value: '4' },
+  ])
+  assert.deepEqual(split.map((row) => row.map((field) => field.name)), [
+    ['energy-in'],
+    ['speed'],
+    ['energy-out'],
+    ['flow-a', 'flow-b', 'flow-c'],
+    ['flow-d'],
+  ])
 })
 
 test('a dragged popup stays inside the window and opens at the center', () => {

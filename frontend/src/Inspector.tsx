@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { client } from './api'
-import { clampInspectorOffset, inspectorMaxHeight, inspectorTitle, inspectorViewWindow, inspectorViewport, topInspection, type InspectorOffset } from './inspectorLayout'
+import { clampInspectorOffset, groupInspectorVariables, inspectorMaxHeight, inspectorTitle, inspectorViewWindow, inspectorViewport, topInspection, type InspectorOffset } from './inspectorLayout'
 import { usePopoutFrame } from './PopoutView'
 import type { InspectTarget, MouseSample } from './mouse'
 import { mouseMoveIntervalMs, shouldSendMouse } from './mouse'
@@ -261,16 +261,18 @@ export function Inspector({
           {item.dead ? (
             <p className="inspector-dead">This agent is dead.</p>
           ) : (
-            <table>
-              <tbody>
-                {item.variables.map((variable) => (
-                  <tr key={variable.name}>
-                    <th scope="row">{variable.name}</th>
-                    <td>{variable.value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="inspector-vars">
+              {groupInspectorVariables(item.variables).map((row) => (
+                <div className="inspector-row" data-n={row.length} key={row.map((field) => field.name).join('|')}>
+                  {row.map((field) => (
+                    <div className="inspector-pair" key={field.name}>
+                      <span className="inspector-name">{field.name}</span>
+                      <span className="inspector-value">{field.value}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           )}
         </div>
       </section>
