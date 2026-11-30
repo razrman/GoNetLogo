@@ -179,6 +179,7 @@ const openedModelFields = `
   procedures
   dynamics {${dynamicsFields}}
   widgets { index kind display forever }
+  world { threeD }
 `
 
 export const CreateSession = `

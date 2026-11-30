@@ -276,4 +276,5 @@ export type SessionInfo = {
   procedures: string[]
   widgets: { index: number; kind: string; display: string; forever: boolean }[]
   dynamics: SystemDynamics | null
+  world?: { threeD: boolean }
 }

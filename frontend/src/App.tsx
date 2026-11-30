@@ -76,7 +76,7 @@ import { worldGeometryChanged, worldSizeLockedMessage } from './runLock'
 import { PlotCard, absorbPlots, type PlotSeries } from './PlotWidget'
 import { HSplit, VSplit, commandStorageKey, sidebarStorageKey, useStoredSize } from './split'
 import { GridControl, InterfaceCanvas, LayoutToggle } from './InterfaceCanvas'
-import { arrangeWidgetDocument, geometryUsable, layoutPaneWidth, readGridSpacing, readLayoutChoice, resolveLayout, snapWidgetYAML, writeGridSpacing, writeLayoutChoice, type GridSpacing, type LayoutChoice } from './interfaceLayout'
+import { arrangeWidgetDocument, geometryUsable, layoutForModel, layoutPaneWidth, readGridSpacing, readLayoutChoice, resolveLayout, snapWidgetYAML, writeGridSpacing, writeLayoutChoice, type GridSpacing, type LayoutChoice } from './interfaceLayout'
 
 type CreateResult = { createSession: SessionInfo }
 type LoadResult = { loadModel: SessionInfo }
@@ -140,6 +140,7 @@ export function App() {
   const [widgetDraft, setWidgetDraft] = useState('')
   const widgetDirty = useRef(false)
   const widgetFetch = useRef(0)
+  const layoutLoad = useRef(0)
   const [widgetError, setWidgetError] = useState<string | null>(null)
   const [dynamics, setDynamics] = useState<SystemDynamics | null>(null)
   const [definition, setDefinition] = useState('')
@@ -434,6 +435,7 @@ export function App() {
     setCompileError(null)
     setActive(null)
     resetPlots()
+    await arrangeLoaded3D(sessionId, info.world?.threeD === true)
     await autoSetup(sessionId, info.procedures)
   }
 
@@ -520,6 +522,8 @@ export function App() {
 
   async function applyWidgets() {
     if (!sessionId || !widgetsApplyEnabled(true, frame?.running ?? false)) return
+    // A load's arrange must not save over an edit the user just applied.
+    layoutLoad.current += 1
     const res = await setWidgetYamlMut({ id: sessionId, yaml: snapWidgetYAML(widgetDraft, grid) })
     if (res.error) {
       setWidgetError(res.error.message.replace(/^\[GraphQL\]\s*/i, '').trim())
@@ -642,6 +646,7 @@ export function App() {
     setCompileError(null)
     setActive(null)
     resetPlots()
+    await arrangeLoaded3D(sessionId, info.world?.threeD === true)
     await autoSetup(sessionId, info.procedures)
   }
 
@@ -784,6 +789,7 @@ export function App() {
     const info = res.data.loadModelFile
     writeLastModelPath(entry.path)
     applyOpenedModel(info)
+    await arrangeLoaded3D(sessionId, info.world?.threeD === true)
     await autoSetup(sessionId, info.procedures)
   }
 
@@ -984,42 +990,89 @@ export function App() {
     setGrid(next)
     writeGridSpacing(next)
   }
-  async function confirmArrange() {
-    setArrangeAsk(false)
-    if (!sessionId || !widgetsApplyEnabled(true, frame?.running ?? false)) return
-    const loaded = await client.query<{ widgetYaml: string }>(WidgetYAML, { id: sessionId }, { requestPolicy: 'network-only' }).toPromise()
+  async function readWidgetYAML(id: string) {
+    const loaded = await client.query<{ widgetYaml: string }>(WidgetYAML, { id }, { requestPolicy: 'network-only' }).toPromise()
     if (loaded.error || !loaded.data) {
-      setBanner((loaded.error?.message ?? 'Could not read the widgets').replace(/^\[GraphQL\]\s*/i, '').trim())
-      return
+      const message = (loaded.error?.message ?? 'Could not read the widgets').replace(/^\[GraphQL\]\s*/i, '').trim()
+      return { text: null as string | null, message }
     }
-    // loaded is the server's current document, not the copy from model
-    // load. Arranging that older copy puts the original settings back.
-    const written = arrangeWidgetDocument(loaded.data.widgetYaml, grid)
-    if (written.error) {
-      setBanner(written.error)
-      return
-    }
-    const res = await setWidgetYamlMut({ id: sessionId, yaml: written.text })
+    return { text: loaded.data.widgetYaml, message: null as string | null }
+  }
+
+  async function commitWidgetYAML(id: string, yaml: string, honorDirty = false) {
+    const res = await setWidgetYamlMut({ id, yaml })
     if (res.error) {
       setBanner(res.error.message.replace(/^\[GraphQL\]\s*/i, '').trim())
       return
     }
     const applied = res.data?.setWidgetYaml
-    const settled = settleWidgetYAML(written.text, {
+    const settled = settleWidgetYAML(yaml, {
       ok: applied?.ok ?? false,
       error: applied?.error,
       spec: applied?.spec,
     })
     if (applied?.ok) {
-      const fresh = noteDraftApplied(settled.draft)
-      widgetDirty.current = fresh.dirty
-      setWidgetDraft(fresh.text)
-      void reloadWidgetYAML(sessionId)
-    } else {
+      if (honorDirty && widgetDirty.current) {
+        void reloadWidgetYAML(id)
+      } else {
+        const fresh = noteDraftApplied(settled.draft)
+        widgetDirty.current = fresh.dirty
+        setWidgetDraft(fresh.text)
+        void reloadWidgetYAML(id)
+      }
+    } else if (!honorDirty || !widgetDirty.current) {
       setWidgetDraft(settled.draft)
     }
     setWidgetError(settled.error)
     if (settled.error) setBanner(settled.error)
+  }
+
+  // arrangeLoaded3D runs once for this load. A newer load cancels it, and
+  // a draft the user has started typing is left alone. The arranged text
+  // is saved through the same mutation as the Arrange button, so the
+  // Widgets tab and the Interface show one layout.
+  async function arrangeLoaded3D(id: string, is3D: boolean) {
+    const gen = ++layoutLoad.current
+    if (!is3D) return
+    const loaded = await readWidgetYAML(id)
+    if (gen !== layoutLoad.current) return
+    if (loaded.text == null) {
+      if (!reportDisconnect(loaded.message)) setBanner(loaded.message)
+      return
+    }
+    const decided = layoutForModel(loaded.text, true, 'load')
+    if (gen !== layoutLoad.current) return
+    if (decided.error) {
+      setBanner(decided.error)
+      return
+    }
+    if (decided.text === loaded.text || widgetDirty.current) return
+    const again = await readWidgetYAML(id)
+    if (gen !== layoutLoad.current) return
+    if (again.text == null) {
+      if (!reportDisconnect(again.message)) setBanner(again.message)
+      return
+    }
+    if (again.text !== loaded.text || widgetDirty.current) return
+    await commitWidgetYAML(id, decided.text, true)
+  }
+
+  async function confirmArrange() {
+    setArrangeAsk(false)
+    if (!sessionId || !widgetsApplyEnabled(true, frame?.running ?? false)) return
+    const loaded = await readWidgetYAML(sessionId)
+    if (loaded.text == null) {
+      setBanner(loaded.message)
+      return
+    }
+    // loaded is the server's current document, not the copy from model
+    // load. Arranging that older copy puts the original settings back.
+    const written = arrangeWidgetDocument(loaded.text, grid)
+    if (written.error) {
+      setBanner(written.error)
+      return
+    }
+    await commitWidgetYAML(sessionId, written.text)
   }
   const viewPending = booting && !frame ? <div className="loading">Opening the forest fire…</div> : null
   const viewMeta = frame

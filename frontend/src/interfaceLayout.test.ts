@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  arrangeOnLoadGrid,
   arrangeWidgetDocument,
   autoArrange,
+  layoutForModel,
   geometryUsable,
   gridDotCenter,
   gridDotPaint,
@@ -329,4 +331,90 @@ test('arrange reads the document, including an edit, and snaps the view', () => 
   assert.match(written.text, /height: 280\n/)
   assert.doesNotMatch(written.text, /x: 40\n/)
   assert.match(written.text, /minPxcor: -12\n/)
+})
+
+function entryBox(text: string, kind: string) {
+  const chunk = text.split('\n- ').find((entry) => entry.includes(`kind: ${kind}`)) ?? ''
+  const num = (key: string) => {
+    const match = new RegExp(`^\\s*${key}:\\s*(-?\\d+)`, 'm').exec(chunk)
+    return match ? Number(match[1]) : 0
+  }
+  return { x: num('x'), y: num('y'), w: num('width'), h: num('height') }
+}
+
+test('a 3D load arranges at grid 10, and a 2D load or a later edit does not', () => {
+  assert.equal(arrangeOnLoadGrid, 10)
+  // Flocking 3D Alternate stores the view at the origin, on top of the controls.
+  const flock = [
+    '- kind: view',
+    '  x: 0',
+    '  y: 0',
+    '  width: 256',
+    '  height: 276',
+    '  patchSize: 10',
+    '  minPxcor: -12',
+    '  maxPxcor: 12',
+    '  minPycor: -12',
+    '  maxPycor: 12',
+    '  minPzcor: -12',
+    '  maxPzcor: 12',
+    '- kind: button',
+    '  display: setup',
+    '  x: 107',
+    '  y: 67',
+    '  width: 87',
+    '  height: 33',
+    '- kind: slider',
+    '  display: population',
+    '  variable: population',
+    '  min: 0',
+    '  max: 200',
+    '  value: 60',
+    '  x: 94',
+    '  y: 32',
+    '  width: 215',
+    '  height: 33',
+    '',
+  ].join('\n')
+  const loaded = layoutForModel(flock, true, 'load')
+  assert.equal(loaded.error, null)
+  assert.equal(loaded.arranged, true)
+  assert.equal(loaded.text, arrangeWidgetDocument(flock, arrangeOnLoadGrid).text)
+  const view = entryBox(loaded.text, 'view')
+  const button = entryBox(loaded.text, 'button')
+  assert.equal(view.w, 260)
+  assert.equal(view.h, 280)
+  assert.ok(view.x >= button.x + button.w)
+  assert.match(loaded.text, /min: 0\n/)
+  assert.match(loaded.text, /display: population\n/)
+  assert.match(loaded.text, /minPzcor: -12\n/)
+  const edited = loaded.text.replace('width: 260', 'width: 500').replace('min: 0', 'min: 5')
+  const kept = layoutForModel(edited, true, 'edit')
+  assert.equal(kept.arranged, false)
+  assert.equal(kept.text, edited)
+  assert.match(kept.text, /width: 500\n/)
+  assert.match(kept.text, /min: 5\n/)
+
+  // Some 2D models also store a widget on top of the view. Arrange would
+  // move them; opening the model does not.
+  const flat = [
+    '- kind: view',
+    '  x: 0',
+    '  y: 0',
+    '  width: 300',
+    '  height: 300',
+    '- kind: button',
+    '  display: setup',
+    '  x: 20',
+    '  y: 20',
+    '  width: 80',
+    '  height: 40',
+    '',
+  ].join('\n')
+  const twoD = layoutForModel(flat, false, 'load')
+  assert.equal(twoD.arranged, false)
+  assert.equal(twoD.text, flat)
+  const moved = arrangeWidgetDocument(flat, arrangeOnLoadGrid)
+  assert.equal(moved.error, null)
+  assert.notEqual(moved.text, flat)
 })

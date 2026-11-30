@@ -469,6 +469,27 @@ function viewMeasure(entry: string): { patchesW: number; patchesH: number; patch
   return { patchesW: maxX - minX + 1, patchesH: maxY - minY + 1, patchSize: patch }
 }
 
+// A 3D model is arranged once, when it is loaded, at this grid. That is
+// the same layout as clicking Arrange with the grid set to 10.
+export const arrangeOnLoadGrid = 10
+
+export type LayoutMoment = 'load' | 'edit'
+
+// layoutForModel decides whether a document is arranged. A 3D model load
+// uses Arrange at grid 10. A 2D load is left as the file stored it, and
+// an edit of the widgets or the view is never arranged here, so a change
+// made after the load stays.
+export function layoutForModel(
+  text: string,
+  is3D: boolean,
+  moment: LayoutMoment,
+): { text: string; arranged: boolean; error: string | null } {
+  if (moment !== 'load' || !is3D) return { text, arranged: false, error: null }
+  const written = arrangeWidgetDocument(text, arrangeOnLoadGrid)
+  if (written.error) return { text, arranged: false, error: written.error }
+  return { text: written.text, arranged: true, error: null }
+}
+
 // arrangeWidgetDocument rewrites boxes from the document itself. The
 // screen's widget list is not consulted, so a stale frame cannot put
 // the old positions back. The view entry is kind: view.
