@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { client } from './api'
+import { inspectorMaxHeight, inspectorStackShift, inspectorTitle, topInspection } from './inspectorLayout'
 import type { InspectTarget, MouseSample } from './mouse'
 import { mouseMoveIntervalMs, shouldSendMouse } from './mouse'
 import type { Inspection } from './types'
@@ -138,27 +139,65 @@ function inspectorKey(item: Inspection): string {
 }
 
 export function Inspector({ items, onClose }: { items: Inspection[]; onClose: (item: Inspection) => void }) {
+  useEffect(() => {
+    if (items.length === 0) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const target = event.target
+      if (target instanceof Element && target.closest('.modal, .modal-back')) return
+      const top = topInspection(items)
+      if (!top) return
+      event.preventDefault()
+      onClose(top)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [items, onClose])
+
   if (items.length === 0) return null
   return (
-    <aside className="inspector" aria-label="Agent inspector">
-      {items.map((item) => (
-        <section key={inspectorKey(item)}>
-          <header>
-            <strong>{item.dead ? `${item.title} (dead)` : item.title}</strong>
-            <button type="button" onClick={() => onClose(item)}>Close</button>
-          </header>
-          {!item.dead && (
-            <dl>
-              {item.variables.map((variable) => (
-                <div key={variable.name}>
-                  <dt>{variable.name}</dt>
-                  <dd>{variable.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </section>
-      ))}
-    </aside>
+    <div className="inspector" aria-label="Agent inspector">
+      {items.map((item, index) => {
+        const title = inspectorTitle(item)
+        const shift = inspectorStackShift(index, items.length)
+        const titleId = `inspector-${inspectorKey(item)}`
+        return (
+          <section
+            key={inspectorKey(item)}
+            className="inspector-popup"
+            role="dialog"
+            aria-labelledby={titleId}
+            style={{
+              zIndex: index + 1,
+              maxHeight: inspectorMaxHeight,
+              transform: `translate(calc(-50% + ${shift.x}px), calc(-50% + ${shift.y}px))`,
+            }}
+          >
+            <header>
+              <h2 id={titleId}>{title}</h2>
+              <button type="button" className="inspector-close" aria-label={`Close ${title}`} onClick={() => onClose(item)}>
+                ×
+              </button>
+            </header>
+            <div className="inspector-body">
+              {item.dead ? (
+                <p className="inspector-dead">This agent is dead.</p>
+              ) : (
+                <table>
+                  <tbody>
+                    {item.variables.map((variable) => (
+                      <tr key={variable.name}>
+                        <th scope="row">{variable.name}</th>
+                        <td>{variable.value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+        )
+      })}
+    </div>
   )
 }
