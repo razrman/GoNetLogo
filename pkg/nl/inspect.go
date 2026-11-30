@@ -71,7 +71,7 @@ func (vm *VM) stopInspectingDead() {
 	vm.inspected.order = kept
 }
 
-// Watch opens or keeps an inspector. A repeat inspect does not add a second copy.
+// Watch opens the inspector on one agent. A later inspect replaces it.
 func (vm *VM) Watch(ref InspectRef) {
 	vm.watch(ref)
 }
@@ -117,15 +117,14 @@ func (vm *VM) InspectionReportLocked() []InspectedAgent {
 	return out
 }
 
+// add keeps a single inspector. A click or another inspect replaces it.
 func (list *inspected) add(ref InspectRef) {
 	list.mu.Lock()
 	defer list.mu.Unlock()
-	for _, have := range list.order {
-		if inspectSame(have, ref) {
-			return
-		}
+	if len(list.order) == 1 && inspectSame(list.order[0], ref) {
+		return
 	}
-	list.order = append(list.order, ref)
+	list.order = []InspectRef{ref}
 }
 
 func (list *inspected) remove(ref InspectRef) bool {

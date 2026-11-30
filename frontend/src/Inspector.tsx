@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { client } from './api'
-import { inspectorMaxHeight, inspectorStackShift, inspectorTitle, topInspection } from './inspectorLayout'
+import { clampInspectorOffset, inspectorMaxHeight, inspectorTitle, topInspection, type InspectorOffset } from './inspectorLayout'
 import type { InspectTarget, MouseSample } from './mouse'
 import { mouseMoveIntervalMs, shouldSendMouse } from './mouse'
 import type { Inspection } from './types'
@@ -139,65 +139,118 @@ function inspectorKey(item: Inspection): string {
 }
 
 export function Inspector({ items, onClose }: { items: Inspection[]; onClose: (item: Inspection) => void }) {
+  const item = topInspection(items)
+  const popupRef = useRef<HTMLElement>(null)
+  const [offset, setOffset] = useState<InspectorOffset>({ x: 0, y: 0 })
+  const drag = useRef<{ id: number; x: number; y: number; origin: InspectorOffset } | null>(null)
+  const open = items.length > 0
+  const wasOpen = useRef(false)
+
   useEffect(() => {
-    if (items.length === 0) return
+    if (!open) {
+      wasOpen.current = false
+      return
+    }
+    if (!wasOpen.current) {
+      wasOpen.current = true
+      setOffset({ x: 0, y: 0 })
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!item) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       const target = event.target
       if (target instanceof Element && target.closest('.modal, .modal-back')) return
-      const top = topInspection(items)
-      if (!top) return
       event.preventDefault()
-      onClose(top)
+      onClose(item)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [items, onClose])
+  }, [item, onClose])
 
-  if (items.length === 0) return null
+  const place = (next: InspectorOffset) => {
+    const box = popupRef.current?.getBoundingClientRect()
+    const fitted = clampInspectorOffset(
+      next,
+      { width: box?.width ?? 0, height: box?.height ?? 0 },
+      { width: window.innerWidth, height: window.innerHeight },
+    )
+    setOffset(fitted)
+    return fitted
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const fit = () => {
+      const box = popupRef.current?.getBoundingClientRect()
+      if (!box) return
+      setOffset((current) => clampInspectorOffset(current, box, { width: window.innerWidth, height: window.innerHeight }))
+    }
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [open])
+
+  const onTitleDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.target instanceof Element && event.target.closest('.inspector-close')) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: offset }
+  }
+
+  const onTitleMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const active = drag.current
+    if (!active || active.id !== event.pointerId) return
+    place({ x: active.origin.x + event.clientX - active.x, y: active.origin.y + event.clientY - active.y })
+  }
+
+  const onTitleUp = (event: ReactPointerEvent<HTMLElement>) => {
+    if (drag.current?.id === event.pointerId) drag.current = null
+  }
+
+  if (!item) return null
+  const title = inspectorTitle(item)
+  const titleId = `inspector-${inspectorKey(item)}`
   return (
     <div className="inspector" aria-label="Agent inspector">
-      {items.map((item, index) => {
-        const title = inspectorTitle(item)
-        const shift = inspectorStackShift(index, items.length)
-        const titleId = `inspector-${inspectorKey(item)}`
-        return (
-          <section
-            key={inspectorKey(item)}
-            className="inspector-popup"
-            role="dialog"
-            aria-labelledby={titleId}
-            style={{
-              zIndex: index + 1,
-              maxHeight: inspectorMaxHeight,
-              transform: `translate(calc(-50% + ${shift.x}px), calc(-50% + ${shift.y}px))`,
-            }}
-          >
-            <header>
-              <h2 id={titleId}>{title}</h2>
-              <button type="button" className="inspector-close" aria-label={`Close ${title}`} onClick={() => onClose(item)}>
-                ×
-              </button>
-            </header>
-            <div className="inspector-body">
-              {item.dead ? (
-                <p className="inspector-dead">This agent is dead.</p>
-              ) : (
-                <table>
-                  <tbody>
-                    {item.variables.map((variable) => (
-                      <tr key={variable.name}>
-                        <th scope="row">{variable.name}</th>
-                        <td>{variable.value}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </section>
-        )
-      })}
+      <section
+        ref={popupRef}
+        className="inspector-popup"
+        role="dialog"
+        aria-labelledby={titleId}
+        style={{
+          maxHeight: inspectorMaxHeight,
+          transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`,
+        }}
+      >
+        <header
+          onPointerDown={onTitleDown}
+          onPointerMove={onTitleMove}
+          onPointerUp={onTitleUp}
+          onPointerCancel={onTitleUp}
+        >
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="inspector-close" aria-label={`Close ${title}`} onClick={() => onClose(item)}>
+            ×
+          </button>
+        </header>
+        <div className="inspector-body">
+          {item.dead ? (
+            <p className="inspector-dead">This agent is dead.</p>
+          ) : (
+            <table>
+              <tbody>
+                {item.variables.map((variable) => (
+                  <tr key={variable.name}>
+                    <th scope="row">{variable.name}</th>
+                    <td>{variable.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
     </div>
   )
 }

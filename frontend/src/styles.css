@@ -1717,7 +1717,11 @@ body.library-resizing, body.library-resizing * { cursor: nwse-resize !important;
   padding: 8px 8px 8px 12px;
   border-bottom: 1px solid var(--line);
   background: #faf6ee;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
+.inspector-popup header:active { cursor: grabbing; }
 .inspector-popup h2 {
   margin: 0;
   min-width: 0;

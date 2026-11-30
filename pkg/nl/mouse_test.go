@@ -74,18 +74,9 @@ end
 	if _, err := vm.ExecuteLine("inspect turtle 0"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := vm.ExecuteLine("inspect patch 0 0"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := vm.ExecuteLine("inspect turtle 0"); err != nil {
-		t.Fatal(err)
-	}
 	report := vm.InspectionReport()
-	if len(report) != 2 {
-		t.Fatalf("inspectors %d", len(report))
-	}
-	if report[0].Title != "turtle 0" || report[0].Dead {
-		t.Fatalf("turtle %+v", report[0])
+	if len(report) != 1 || report[0].Title != "turtle 0" || report[0].Dead {
+		t.Fatalf("turtle %+v", report)
 	}
 	got := map[string]string{}
 	for _, v := range report[0].Variables {
@@ -94,11 +85,15 @@ end
 	if got["who"] != "0" || got["xcor"] != "1" || got["ycor"] != "2" || got["energy"] != "4" || got["breed"] != "turtles" {
 		t.Fatalf("turtle vars %v", got)
 	}
-	if report[1].Title != "patch 0 0" {
-		t.Fatalf("patch %+v", report[1])
+	if _, err := vm.ExecuteLine("inspect patch 0 0"); err != nil {
+		t.Fatal(err)
+	}
+	report = vm.InspectionReport()
+	if len(report) != 1 || report[0].Title != "patch 0 0" {
+		t.Fatalf("patch replaced the turtle: %+v", report)
 	}
 	pcolor := ""
-	for _, v := range report[1].Variables {
+	for _, v := range report[0].Variables {
 		if v.Name == "pcolor" {
 			pcolor = v.Value
 		}
@@ -106,10 +101,13 @@ end
 	if pcolor != "55" {
 		t.Fatalf("pcolor %q", pcolor)
 	}
+	if _, err := vm.ExecuteLine("inspect turtle 0"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := vm.ExecuteLine("stop-inspecting turtle 0"); err != nil {
 		t.Fatal(err)
 	}
-	if len(vm.InspectionReport()) != 1 {
+	if len(vm.InspectionReport()) != 0 {
 		t.Fatal("stop-inspecting left the turtle open")
 	}
 	if _, err := vm.ExecuteLine("ask turtle 0 [ die ]"); err != nil {
@@ -132,9 +130,6 @@ end
 		if agent.Dead {
 			t.Fatalf("dead agent stayed open: %+v", agent)
 		}
-	}
-	if _, err := vm.ExecuteLine("stop-inspecting patch 0 0"); err != nil {
-		t.Fatal(err)
 	}
 	if _, err := vm.ExecuteLine("stop-inspecting patch 0 0"); err == nil || !strings.Contains(err.Error(), "not being inspected") {
 		t.Fatalf("second stop: %v", err)
