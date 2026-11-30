@@ -531,6 +531,14 @@ body.pane-row, body.pane-row * { cursor: row-resize !important; }
   cursor: pointer;
 }
 
+.popout-inspector-root {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.popout-inspector-root > .inspector { position: absolute; }
+
 .view-popout-panel {
   position: fixed;
   z-index: 40;

@@ -3,7 +3,10 @@ import { test } from 'node:test'
 import {
   clampInspectorOffset,
   inspectorMaxHeight,
+  inspectorPopoutCss,
   inspectorTitle,
+  inspectorViewWindow,
+  inspectorViewport,
   topInspection,
 } from './inspectorLayout.ts'
 
@@ -17,6 +20,20 @@ test('escape closes the one open popup', () => {
   assert.equal(inspectorMaxHeight, '70vh')
   assert.equal(topInspection(['turtle 0']), 'turtle 0')
   assert.equal(topInspection([]), null)
+})
+
+test('a popped-out view hosts the inspector in that window', () => {
+  const main = { name: 'main' }
+  const popped = { name: 'pop' }
+  const host = { ownerDocument: { defaultView: popped }, clientWidth: 640, clientHeight: 480 }
+  assert.equal(inspectorViewWindow(host, main), popped)
+  assert.equal(inspectorViewWindow(null, main), main)
+  assert.equal(inspectorViewWindow({ ownerDocument: { defaultView: null } }, main), main)
+  assert.deepEqual(inspectorViewport(host, { innerWidth: 1400, innerHeight: 900 }), { width: 640, height: 480 })
+  assert.deepEqual(inspectorViewport(null, { innerWidth: 1400, innerHeight: 900 }), { width: 1400, height: 900 })
+  assert.match(inspectorPopoutCss, /#gonetlogo-inspectors/)
+  assert.match(inspectorPopoutCss, /\.inspector-popup/)
+  assert.match(inspectorPopoutCss, /border-radius: 0/)
 })
 
 test('a dragged popup stays inside the window and opens at the center', () => {

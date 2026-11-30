@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { client } from './api'
-import { clampInspectorOffset, inspectorMaxHeight, inspectorTitle, topInspection, type InspectorOffset } from './inspectorLayout'
+import { clampInspectorOffset, inspectorMaxHeight, inspectorTitle, inspectorViewWindow, inspectorViewport, topInspection, type InspectorOffset } from './inspectorLayout'
+import { usePopoutFrame } from './PopoutView'
 import type { InspectTarget, MouseSample } from './mouse'
 import { mouseMoveIntervalMs, shouldSendMouse } from './mouse'
 import type { Inspection } from './types'
@@ -29,6 +31,8 @@ type ViewInputApi = {
 }
 
 const ViewInputContext = createContext<ViewInputApi | null>(null)
+
+const InspectFrameContext = createContext<{ items: Inspection[]; onClose: (item: Inspection) => void } | null>(null)
 
 export function useViewInput(): ViewInputApi | null {
   return useContext(ViewInputContext)
@@ -127,10 +131,20 @@ export function ViewInput({
 
   return (
     <ViewInputContext.Provider value={api}>
-      {children}
-      <Inspector items={inspections} onClose={close} />
+      <InspectFrameContext.Provider value={{ items: inspections, onClose: close }}>
+        {children}
+      </InspectFrameContext.Provider>
     </ViewInputContext.Provider>
   )
+}
+
+// BoundInspector is rendered inside PopoutRoot so a popped-out view can
+// host the popups. With the view docked, they stay on the main page.
+export function BoundInspector() {
+  const frame = useContext(InspectFrameContext)
+  const pop = usePopoutFrame()
+  if (!frame) return null
+  return <Inspector items={frame.items} onClose={frame.onClose} host={pop?.inspectorRoot ?? null} />
 }
 
 function inspectorKey(item: Inspection): string {
@@ -138,7 +152,15 @@ function inspectorKey(item: Inspection): string {
   return `patch-${item.pxcor}-${item.pycor}-${item.pzcor ?? 0}`
 }
 
-export function Inspector({ items, onClose }: { items: Inspection[]; onClose: (item: Inspection) => void }) {
+export function Inspector({
+  items,
+  onClose,
+  host = null,
+}: {
+  items: Inspection[]
+  onClose: (item: Inspection) => void
+  host?: HTMLElement | null
+}) {
   const item = topInspection(items)
   const popupRef = useRef<HTMLElement>(null)
   const [offset, setOffset] = useState<InspectorOffset>({ x: 0, y: 0 })
@@ -166,17 +188,17 @@ export function Inspector({ items, onClose }: { items: Inspection[]; onClose: (i
       event.preventDefault()
       onClose(item)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [item, onClose])
+    const view = inspectorViewWindow(host, window)
+    view.addEventListener('keydown', onKey)
+    return () => view.removeEventListener('keydown', onKey)
+  }, [item, onClose, host])
+
+  const viewWindow = inspectorViewWindow(host, window)
+  const viewport = () => inspectorViewport(host, viewWindow)
 
   const place = (next: InspectorOffset) => {
     const box = popupRef.current?.getBoundingClientRect()
-    const fitted = clampInspectorOffset(
-      next,
-      { width: box?.width ?? 0, height: box?.height ?? 0 },
-      { width: window.innerWidth, height: window.innerHeight },
-    )
+    const fitted = clampInspectorOffset(next, { width: box?.width ?? 0, height: box?.height ?? 0 }, viewport())
     setOffset(fitted)
     return fitted
   }
@@ -186,11 +208,12 @@ export function Inspector({ items, onClose }: { items: Inspection[]; onClose: (i
     const fit = () => {
       const box = popupRef.current?.getBoundingClientRect()
       if (!box) return
-      setOffset((current) => clampInspectorOffset(current, box, { width: window.innerWidth, height: window.innerHeight }))
+      setOffset((current) => clampInspectorOffset(current, box, inspectorViewport(host, inspectorViewWindow(host, window))))
     }
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [open])
+    fit()
+    viewWindow.addEventListener('resize', fit)
+    return () => viewWindow.removeEventListener('resize', fit)
+  }, [open, host, viewWindow])
 
   const onTitleDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest('.inspector-close')) return
@@ -211,7 +234,7 @@ export function Inspector({ items, onClose }: { items: Inspection[]; onClose: (i
   if (!item) return null
   const title = inspectorTitle(item)
   const titleId = `inspector-${inspectorKey(item)}`
-  return (
+  const popup = (
     <div className="inspector" aria-label="Agent inspector">
       <section
         ref={popupRef}
@@ -253,4 +276,7 @@ export function Inspector({ items, onClose }: { items: Inspection[]; onClose: (i
       </section>
     </div>
   )
+  // A popped-out view draws the popup in that window. Closing the pop-out
+  // drops the host, so the same popup comes back to the main page.
+  return host ? createPortal(popup, host) : popup
 }
