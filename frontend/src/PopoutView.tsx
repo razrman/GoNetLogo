@@ -1,6 +1,7 @@
 import { Suspense, createContext, lazy, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { inspectorPopoutCss } from './inspectorLayout'
 import {
   clampPopoutRect,
   defaultPopoutRect,
@@ -26,9 +27,16 @@ type PopoutContextValue = {
   world: World | null
   pop: () => void
   dock: () => void
+  // Where inspector popups are drawn. Null keeps them on the main page.
+  // A popped-out window supplies an element in that document.
+  inspectorRoot: HTMLElement | null
 }
 
 const PopoutContext = createContext<PopoutContextValue | null>(null)
+
+export function usePopoutFrame(): PopoutContextValue | null {
+  return useContext(PopoutContext)
+}
 
 const popoutStyleText = `
   html, body { margin: 0; height: 100%; background: #0c0e0a; overflow: hidden; }
@@ -46,9 +54,10 @@ const popoutStyleText = `
     background: #23261e; color: inherit; cursor: pointer;
   }
   .view-pop { position: absolute; z-index: 5; top: 8px; right: 8px; }
+  ${inspectorPopoutCss}
 `
 
-function preparePopoutDocument(doc: Document) {
+function preparePopoutDocument(doc: Document): { view: HTMLElement; inspectors: HTMLElement } {
   doc.title = 'GoNetLogo view'
   if (!doc.getElementById('gonetlogo-popout-style')) {
     const style = doc.createElement('style')
@@ -59,8 +68,10 @@ function preparePopoutDocument(doc: Document) {
   doc.body.replaceChildren()
   const mount = doc.createElement('div')
   mount.id = 'gonetlogo-popout'
-  doc.body.appendChild(mount)
-  return mount
+  const inspectors = doc.createElement('div')
+  inspectors.id = 'gonetlogo-inspectors'
+  doc.body.append(mount, inspectors)
+  return { view: mount, inspectors }
 }
 
 // three.js loads with the first 3D world. A 2D model never fetches it.
@@ -111,10 +122,21 @@ function PoppedFrame({ aspect, onReturn, children }: { aspect: number; onReturn:
 export function PopoutRoot({ world, children }: { world: World | null; children: ReactNode }) {
   const [mode, setMode] = useState<PopMode>('docked')
   const [host, setHost] = useState<HTMLElement | null>(null)
+  const [inspectorRoot, setInspectorRoot] = useState<HTMLElement | null>(null)
   const [rect, setRect] = useState<PopoutRect>(() => readPopoutRect() ?? defaultPopoutRect(960, 720))
   const winRef = useRef<Window | null>(null)
   const docking = useRef(false)
   const aspect = worldAspect(world?.width ?? 0, world?.height ?? 0)
+
+  function attachPanelInspectors(node: HTMLElement | null) {
+    setInspectorRoot((current) => {
+      if (node) return node
+      // The floating panel unmounts when a real window opens. Keep that
+      // window's inspector layer.
+      if (current && current.ownerDocument !== document) return current
+      return null
+    })
+  }
 
   function remember(next: PopoutRect) {
     setRect(next)
@@ -131,6 +153,7 @@ export function PopoutRoot({ world, children }: { world: World | null; children:
       win.close()
     }
     setHost(null)
+    setInspectorRoot(null)
     setMode('docked')
     docking.current = false
   }
@@ -150,9 +173,10 @@ export function PopoutRoot({ world, children }: { world: World | null; children:
       setMode('panel')
       return
     }
-    const mount = preparePopoutDocument(win.document)
+    const prepared = preparePopoutDocument(win.document)
     winRef.current = win
-    setHost(mount)
+    setHost(prepared.view)
+    setInspectorRoot(prepared.inspectors)
     setMode('window')
   }
 
@@ -198,7 +222,7 @@ export function PopoutRoot({ world, children }: { world: World | null; children:
     ? createPortal(<PoppedFrame aspect={aspect} onReturn={dock}>{live}</PoppedFrame>, host)
     : mode === 'panel'
       ? createPortal(
-          <FloatingPanel rect={rect} aspect={aspect} onReturn={dock} onRect={remember}>
+          <FloatingPanel rect={rect} aspect={aspect} onReturn={dock} onRect={remember} onInspectorRoot={attachPanelInspectors}>
             {live}
           </FloatingPanel>,
           document.body,
@@ -206,7 +230,7 @@ export function PopoutRoot({ world, children }: { world: World | null; children:
       : null
 
   return (
-    <PopoutContext.Provider value={{ mode, world, pop, dock }}>
+    <PopoutContext.Provider value={{ mode, world, pop, dock, inspectorRoot }}>
       {children}
       {popped}
     </PopoutContext.Provider>
@@ -218,12 +242,14 @@ function FloatingPanel({
   aspect,
   onReturn,
   onRect,
+  onInspectorRoot,
   children,
 }: {
   rect: PopoutRect
   aspect: number
   onReturn: () => void
   onRect: (next: PopoutRect) => void
+  onInspectorRoot: (node: HTMLElement | null) => void
   children: ReactNode
 }) {
   function track(start: PointerEvent, apply: (dx: number, dy: number) => PopoutRect) {
@@ -256,6 +282,7 @@ function FloatingPanel({
       <div className="view-popout-body">
         <Letterbox aspect={aspect}>{children}</Letterbox>
       </div>
+      <div className="popout-inspector-root" ref={onInspectorRoot} />
       <button
         type="button"
         className="view-popout-resize"

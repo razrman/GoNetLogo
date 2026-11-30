@@ -195,6 +195,24 @@ export type Frame = {
   world: World
   plots: PlotView[]
   plotAppend: PlotPenDelta[]
+  inspections?: Inspection[]
+}
+
+export type InspectionVar = {
+  name: string
+  value: string
+}
+
+export type Inspection = {
+  kind: string
+  who?: number | null
+  pxcor?: number | null
+  pycor?: number | null
+  pzcor?: number | null
+  title: string
+  dead: boolean
+  focused?: boolean
+  variables: InspectionVar[]
 }
 
 export type PlotPoint = {

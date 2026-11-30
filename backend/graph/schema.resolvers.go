@@ -10,6 +10,7 @@ import (
 	"gonetlogo/backend/graph/model"
 	"gonetlogo/backend/session"
 	"gonetlogo/internal/auth"
+	"gonetlogo/pkg/nl"
 	"log/slog"
 	"time"
 )
@@ -269,6 +270,40 @@ func (r *mutationResolver) SetSeedOverride(ctx context.Context, sessionID string
 	})
 }
 
+// SetMouse is the resolver for the setMouse field.
+func (r *mutationResolver) SetMouse(ctx context.Context, sessionID string, down bool, inside bool, x float64, y float64) (bool, error) {
+	s, err := r.session(sessionID)
+	if err != nil {
+		return false, err
+	}
+	s.SetMouse(down, inside, x, y)
+	return true, nil
+}
+
+// InspectAgent is the resolver for the inspectAgent field.
+func (r *mutationResolver) InspectAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int, separate *bool) (bool, error) {
+	s, err := r.session(sessionID)
+	if err != nil {
+		return false, err
+	}
+	if err := s.Inspect(inspectRef(kind, who, pxcor, pycor, pzcor), separate != nil && *separate); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// StopInspectingAgent is the resolver for the stopInspectingAgent field.
+func (r *mutationResolver) StopInspectingAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) (bool, error) {
+	s, err := r.session(sessionID)
+	if err != nil {
+		return false, err
+	}
+	if err := s.StopInspecting(inspectRef(kind, who, pxcor, pycor, pzcor)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // Models is the resolver for the models field.
 func (r *queryResolver) Models(ctx context.Context) ([]string, error) {
 	return r.Store.Models()
@@ -451,3 +486,26 @@ func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionRes
 type mutationResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
 type subscriptionResolver struct{ *Resolver }
+
+// !!! WARNING !!!
+// The code below was going to be deleted when updating resolvers. It has been copied here so you have
+// one last chance to move it out of harms way if you want. There are two reasons this happens:
+//   - When renaming or deleting a resolver the old code will be put in here. You can safely delete
+//     it when you're done.
+//   - You have helper methods in this file. Move them out to keep these resolver files clean.
+func inspectRef(kind string, who, pxcor, pycor, pzcor *int) nl.InspectRef {
+	ref := nl.InspectRef{Kind: kind}
+	if who != nil {
+		ref.Who = *who
+	}
+	if pxcor != nil {
+		ref.PX = *pxcor
+	}
+	if pycor != nil {
+		ref.PY = *pycor
+	}
+	if pzcor != nil {
+		ref.PZ = *pzcor
+	}
+	return ref
+}

@@ -155,6 +155,12 @@ type VM struct {
 	UserDirectory func() (string, bool)
 	// sr is the Simple R session created by sr:setup.
 	sr *srSession
+	// mouse is the view pointer. Reporters read it without the world lock
+	// so a forever button sees moves that arrive during a step.
+	mouse *mouseState
+	// inspected is the agent inspector list. The view and the inspect
+	// primitive share it.
+	inspected *inspected
 }
 
 type everyKey struct {
@@ -170,7 +176,7 @@ func NewVM(prog *Program, w *World) *VM {
 	if prog != nil {
 		w.SetProgramVars(prog)
 	}
-	return &VM{World: w, Prog: prog, DisplayOn: true, timer: time.Now()}
+	return &VM{World: w, Prog: prog, DisplayOn: true, timer: time.Now(), mouse: newMouse(), inspected: newInspected()}
 }
 
 // OutputLineCap is how many completed output-area lines are retained.
