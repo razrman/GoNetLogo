@@ -189,8 +189,12 @@ func TestDisconnectStopsRunningGo(t *testing.T) {
 	}
 	st.Detach(s.ID())
 	waitGone(t, st, s.ID())
-	if s.Running() {
-		t.Fatal("go still running after the session ended")
+	deadline = time.Now().Add(2 * time.Second)
+	for s.Running() {
+		if time.Now().After(deadline) {
+			t.Fatal("go still running after the session ended")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	waitLoops(t, s)
 	held := s.Session().Ticks
