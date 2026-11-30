@@ -39,9 +39,9 @@ func playNote(ctx ext.Context, args []any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	dur, ok := ctx.AsNumber(args[3])
-	if !ok || math.IsNaN(dur) || math.IsInf(dur, 0) || dur < 0 {
-		return nil, fmt.Errorf("sound:play-note expected a duration of at least 0 seconds, got %s", ctx.TypeName(args[3]))
+	dur, err := duration(ctx, args[3], "sound:play-note")
+	if err != nil {
+		return nil, err
 	}
 	ctx.EmitSound("play-note", inst, note, vel, 0, dur)
 	return nil, nil
@@ -103,27 +103,15 @@ func instrument(ctx ext.Context, v any, prim string) (int, error) {
 		}
 		return n, nil
 	}
-	n, ok := ctx.AsInt(v)
-	if !ok || n < 0 || n > 127 {
-		return 0, fmt.Errorf("%s expected an instrument name or a number from 0 to 127, got %s", prim, ctx.TypeName(v))
-	}
-	return n, nil
+	return midi7(ctx, v, prim, "an instrument")
 }
 
 func keyNumber(ctx ext.Context, v any, prim string) (int, error) {
-	n, ok := ctx.AsInt(v)
-	if !ok || n < 0 || n > 127 {
-		return 0, fmt.Errorf("%s expected a key number from 0 to 127, got %s", prim, ctx.TypeName(v))
-	}
-	return n, nil
+	return midi7(ctx, v, prim, "a key")
 }
 
 func velocity(ctx ext.Context, v any, prim string) (int, error) {
-	n, ok := ctx.AsInt(v)
-	if !ok || n < 0 || n > 127 {
-		return 0, fmt.Errorf("%s expected a velocity from 0 to 127, got %s", prim, ctx.TypeName(v))
-	}
-	return n, nil
+	return midi7(ctx, v, prim, "a velocity")
 }
 
 func drumNumber(ctx ext.Context, v any, prim string) (int, error) {
@@ -134,9 +122,35 @@ func drumNumber(ctx ext.Context, v any, prim string) (int, error) {
 		}
 		return n, nil
 	}
-	n, ok := ctx.AsInt(v)
-	if !ok || n < 0 || n > 127 {
-		return 0, fmt.Errorf("%s expected a drum name or a number from 0 to 127, got %s", prim, ctx.TypeName(v))
+	return midi7(ctx, v, prim, "a drum")
+}
+
+// midi7 truncates a number toward zero and clamps it to a MIDI byte.
+// NetLogo's sound extension does this for keys, velocities, and drum numbers,
+// so a formula such as 80 - 120 / speed is a note instead of an error.
+func midi7(ctx ext.Context, v any, prim, what string) (int, error) {
+	n, ok := ctx.AsNumber(v)
+	if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, fmt.Errorf("%s expected %s number, got %s", prim, what, ctx.TypeName(v))
+	}
+	i := int(n)
+	if i < 0 {
+		return 0, nil
+	}
+	if i > 127 {
+		return 127, nil
+	}
+	return i, nil
+}
+
+// duration reports seconds. A negative or non-finite value plays nothing.
+func duration(ctx ext.Context, v any, prim string) (float64, error) {
+	n, ok := ctx.AsNumber(v)
+	if !ok {
+		return 0, fmt.Errorf("%s expected a duration in seconds, got %s", prim, ctx.TypeName(v))
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+		return 0, nil
 	}
 	return n, nil
 }

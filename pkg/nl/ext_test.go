@@ -318,8 +318,27 @@ end
 	if _, err := vm.ExecuteLine(`sound:play-note "NOT-AN-INSTRUMENT" 60 64 1`); err == nil || !strings.Contains(err.Error(), "no instrument") {
 		t.Fatalf("bad instrument: %v", err)
 	}
-	if _, err := vm.ExecuteLine(`sound:play-drum "ACOUSTIC SNARE" 200`); err == nil || !strings.Contains(err.Error(), "velocity") {
-		t.Fatalf("bad velocity: %v", err)
+	if _, err := vm.ExecuteLine(`sound:play-note "TRUMPET" 70.9 200 -1`); err != nil {
+		t.Fatalf("fractional note: %v", err)
+	}
+	if _, err := vm.ExecuteLine(`sound:stop-note "OBOE" -4.2`); err != nil {
+		t.Fatalf("stop-note: %v", err)
+	}
+	if _, err := vm.ExecuteLine(`sound:play-drum "ACOUSTIC SNARE" 200.4`); err != nil {
+		t.Fatalf("loud drum: %v", err)
+	}
+	ev = vm.SoundsSince(ev[len(ev)-1].Seq)
+	if len(ev) != 3 {
+		t.Fatalf("coerced events: %+v", ev)
+	}
+	if ev[0].Note != 70 || ev[0].Velocity != 127 || ev[0].Duration != 0 {
+		t.Fatalf("play-note coercion: %+v", ev[0])
+	}
+	if ev[1].Note != 0 {
+		t.Fatalf("stop-note coercion: %+v", ev[1])
+	}
+	if ev[2].Velocity != 127 || ev[2].Drum != 38 {
+		t.Fatalf("drum coercion: %+v", ev[2])
 	}
 }
 
