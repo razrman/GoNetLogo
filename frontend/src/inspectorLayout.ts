@@ -38,6 +38,19 @@ export function inspectorViewWindow<W>(host: { ownerDocument: { defaultView: W |
   return host?.ownerDocument.defaultView ?? fallback
 }
 
+// True when the press is on the close control. A popped-out window has its
+// own Element, so this does not use the page's instanceof check. A text
+// node inside the button counts too.
+export function isInspectorCloseTarget(target: EventTarget | null): boolean {
+  let node: { closest?: (selector: string) => unknown; parentElement?: unknown } | null =
+    target && typeof target === 'object' ? (target as { closest?: (selector: string) => unknown; parentElement?: unknown }) : null
+  if (node && typeof node.closest !== 'function') {
+    const parent = node.parentElement
+    node = parent && typeof parent === 'object' ? (parent as { closest?: (selector: string) => unknown }) : null
+  }
+  return !!node && typeof node.closest === 'function' && node.closest('.inspector-close') != null
+}
+
 // Drag limits. Inside a pop-out, that is the host element (the other
 // window, or the floating panel). Otherwise it is the page.
 export function inspectorViewport(

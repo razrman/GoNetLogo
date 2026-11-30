@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { client } from './api'
-import { clampInspectorOffset, focusedInspectorPopup, groupInspectorVariables, inspectorAgentKey, inspectorMaxHeight, inspectorTitle, inspectorViewWindow, inspectorViewport, raiseInspectorPopup, reconcileInspectorPopups, type InspectorOffset, type InspectorPopup } from './inspectorLayout'
+import { clampInspectorOffset, focusedInspectorPopup, groupInspectorVariables, inspectorAgentKey, inspectorMaxHeight, inspectorTitle, inspectorViewWindow, inspectorViewport, isInspectorCloseTarget, raiseInspectorPopup, reconcileInspectorPopups, type InspectorOffset, type InspectorPopup } from './inspectorLayout'
 import { usePopoutFrame } from './PopoutView'
 import type { InspectTarget, MouseSample } from './mouse'
 import { mouseMoveIntervalMs, shouldSendMouse } from './mouse'
@@ -307,7 +307,7 @@ function InspectorWindow({
   const title = inspectorTitle(item)
   const titleId = `inspector-${popup.id}`
   const onTitleDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.target instanceof Element && event.target.closest('.inspector-close')) return
+    if (isInspectorCloseTarget(event.target)) return
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: popup.offset }
   }
@@ -331,7 +331,7 @@ function InspectorWindow({
         transform: `translate(calc(-50% + ${popup.offset.x}px), calc(-50% + ${popup.offset.y}px))`,
       }}
       onPointerDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('.inspector-close')) return
+        if (isInspectorCloseTarget(event.target)) return
         onFocus()
       }}
     >
@@ -342,7 +342,17 @@ function InspectorWindow({
         onPointerCancel={onTitleUp}
       >
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="inspector-close" aria-label={`Close ${title}`} onClick={onClose}>
+        <button
+          type="button"
+          className="inspector-close"
+          aria-label={`Close ${title}`}
+          onPointerDown={(event) => {
+            // The title bar captures the pointer to drag. In a popped-out
+            // document that capture happens before this button's click.
+            event.stopPropagation()
+          }}
+          onClick={onClose}
+        >
           ×
         </button>
       </header>

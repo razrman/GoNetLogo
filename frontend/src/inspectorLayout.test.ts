@@ -10,6 +10,7 @@ import {
   inspectorTitle,
   inspectorViewWindow,
   inspectorViewport,
+  isInspectorCloseTarget,
   reconcileInspectorPopups,
   topInspection,
   type InspectorPopup,
@@ -20,6 +21,16 @@ test('inspector titles name the turtle or the patch', () => {
   assert.equal(inspectorTitle({ title: 'turtle 0', dead: false }), 'turtle 0')
   assert.equal(inspectorTitle({ title: 'patch 3 -2', dead: false }), 'patch 3 -2')
   assert.equal(inspectorTitle({ title: 'patch 3 -2 1', dead: true }), 'patch 3 -2 1 (dead)')
+})
+
+test('a press on the close control does not start a drag', () => {
+  const close = { closest: (selector: string) => (selector === '.inspector-close' ? close : null) }
+  const mark = { parentElement: close }
+  const title = { closest: () => null }
+  assert.equal(isInspectorCloseTarget(close), true)
+  assert.equal(isInspectorCloseTarget(mark), true)
+  assert.equal(isInspectorCloseTarget(title), false)
+  assert.equal(isInspectorCloseTarget(null), false)
 })
 
 test('a right-click opens another inspector and a left-click replaces the focused one', () => {
