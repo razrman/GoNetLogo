@@ -265,10 +265,10 @@ export function Inspector({
               {groupInspectorVariables(item.variables).map((row) => (
                 <div className="inspector-row" data-n={row.length} key={row.map((field) => field.name).join('|')}>
                   {row.map((field) => (
-                    <div className="inspector-pair" key={field.name}>
+                    <label className="inspector-pair" key={field.name}>
                       <span className="inspector-name">{field.name}</span>
-                      <span className="inspector-value">{field.value}</span>
-                    </div>
+                      <input className="inspector-value" readOnly tabIndex={-1} value={field.value} />
+                    </label>
                   ))}
                 </div>
               ))}

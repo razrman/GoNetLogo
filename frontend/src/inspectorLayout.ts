@@ -131,13 +131,27 @@ export const inspectorPopoutCss = `
 }
 .inspector-pair {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
+  align-items: center;
   padding: 6px 12px;
   border-bottom: 1px solid var(--line);
 }
 .inspector-name { color: var(--muted); font-weight: 500; }
-.inspector-value { text-align: right; font-variant-numeric: tabular-nums; }
+.inspector-value {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 6px;
+  border: 1px solid #000;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  color-scheme: light;
+  -webkit-text-fill-color: #000;
+  font: 0.8125rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
 .inspector-row:last-child .inspector-pair { border-bottom: 0; }
 .inspector-dead { margin: 0; padding: 12px; color: var(--muted); }
 `

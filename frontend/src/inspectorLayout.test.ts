@@ -35,6 +35,8 @@ test('a popped-out view hosts the inspector in that window', () => {
   assert.match(inspectorPopoutCss, /#gonetlogo-inspectors/)
   assert.match(inspectorPopoutCss, /\.inspector-popup/)
   assert.match(inspectorPopoutCss, /border-radius: 0/)
+  assert.match(inspectorPopoutCss, /background: #fff/)
+  assert.match(inspectorPopoutCss, /color: #000/)
 })
 
 test('related inspector variables share a row, up to three', () => {
