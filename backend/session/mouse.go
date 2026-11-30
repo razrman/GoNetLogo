@@ -27,16 +27,16 @@ func (s *Session) SetMouse(down, inside bool, x, y float64) {
 // Inspect opens the agent inspector and publishes a frame when the model
 // is not inside a button. A running forever button publishes the same
 // list on its next frame.
-func (s *Session) Inspect(ref nl.InspectRef) error {
-	return s.changeInspect(ref, true)
+func (s *Session) Inspect(ref nl.InspectRef, separate bool) error {
+	return s.changeInspect(ref, true, separate)
 }
 
 // StopInspecting closes one inspector.
 func (s *Session) StopInspecting(ref nl.InspectRef) error {
-	return s.changeInspect(ref, false)
+	return s.changeInspect(ref, false, false)
 }
 
-func (s *Session) changeInspect(ref nl.InspectRef, open bool) error {
+func (s *Session) changeInspect(ref nl.InspectRef, open, separate bool) error {
 	ref.Kind = strings.ToLower(strings.TrimSpace(ref.Kind))
 	if ref.Kind != "turtle" && ref.Kind != "patch" {
 		return fmt.Errorf("inspect kind must be turtle or patch")
@@ -48,7 +48,11 @@ func (s *Session) changeInspect(ref nl.InspectRef, open bool) error {
 		return fmt.Errorf("no model is loaded")
 	}
 	if open {
-		vm.Watch(ref)
+		if separate {
+			vm.WatchSeparate(ref)
+		} else {
+			vm.Watch(ref)
+		}
 	} else {
 		vm.Unwatch(ref)
 	}
@@ -73,6 +77,7 @@ func (s *Session) inspectionsLocked() []model.Inspection {
 			Kind:      agent.Ref.Kind,
 			Title:     agent.Title,
 			Dead:      agent.Dead,
+			Focused:   agent.Focused,
 			Variables: make([]model.InspectionVar, 0, len(agent.Variables)),
 		}
 		if agent.Ref.Kind == "turtle" {

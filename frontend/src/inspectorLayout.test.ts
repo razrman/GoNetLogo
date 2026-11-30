@@ -2,19 +2,93 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   clampInspectorOffset,
+  focusedInspectorPopup,
   groupInspectorVariables,
   inspectorMaxHeight,
   inspectorPopoutCss,
+  inspectorStackOffsetPx,
   inspectorTitle,
   inspectorViewWindow,
   inspectorViewport,
+  reconcileInspectorPopups,
   topInspection,
+  type InspectorPopup,
 } from './inspectorLayout.ts'
+import { inspectorClickAction } from './mouse.ts'
 
 test('inspector titles name the turtle or the patch', () => {
   assert.equal(inspectorTitle({ title: 'turtle 0', dead: false }), 'turtle 0')
   assert.equal(inspectorTitle({ title: 'patch 3 -2', dead: false }), 'patch 3 -2')
   assert.equal(inspectorTitle({ title: 'patch 3 -2 1', dead: true }), 'patch 3 -2 1 (dead)')
+})
+
+test('a right-click opens another inspector and a left-click replaces the focused one', () => {
+  assert.equal(inspectorClickAction('2d', 0, false), 'replace')
+  assert.equal(inspectorClickAction('2d', 2, false), 'separate')
+  assert.equal(inspectorClickAction('2d', 2, true), 'ignore')
+  assert.equal(inspectorClickAction('2d', 1, false), 'ignore')
+  assert.equal(inspectorClickAction('3d', 2, true), 'ignore')
+  assert.equal(inspectorClickAction('3d', 2, false), 'separate')
+  assert.equal(inspectorClickAction('3d', 0, false), 'replace')
+  assert.equal(inspectorClickAction('3d', 0, true), 'ignore')
+
+  let nextId = 1
+  let popups: InspectorPopup[] = []
+  const apply = (agents: { key: string; focused: boolean }[]) => {
+    const result = reconcileInspectorPopups(popups, agents, nextId)
+    popups = result.popups
+    nextId = result.nextId
+  }
+  apply([{ key: 'turtle:0', focused: true }])
+  assert.equal(popups.length, 1)
+  assert.equal(popups[0]?.key, 'turtle:0')
+  assert.deepEqual(popups[0]?.offset, { x: 0, y: 0 })
+  const firstId = popups[0]?.id
+
+  apply([{ key: 'patch:3:-2:0', focused: true }])
+  assert.equal(popups.length, 1)
+  assert.equal(popups[0]?.id, firstId)
+  assert.equal(popups[0]?.key, 'patch:3:-2:0')
+  assert.deepEqual(popups[0]?.offset, { x: 0, y: 0 })
+
+  apply([
+    { key: 'patch:3:-2:0', focused: false },
+    { key: 'turtle:1', focused: true },
+  ])
+  assert.equal(popups.length, 2)
+  assert.equal(popups[0]?.id, firstId)
+  assert.deepEqual(popups[1]?.offset, { x: inspectorStackOffsetPx, y: inspectorStackOffsetPx })
+  assert.equal(focusedInspectorPopup(popups)?.key, 'turtle:1')
+  const secondId = popups[1]?.id
+
+  apply([
+    { key: 'patch:3:-2:0', focused: false },
+    { key: 'turtle:2', focused: true },
+  ])
+  assert.deepEqual(popups.map((popup) => popup.key), ['patch:3:-2:0', 'turtle:2'])
+  assert.equal(popups[1]?.id, secondId)
+  assert.deepEqual(popups[0]?.offset, { x: 0, y: 0 })
+  assert.deepEqual(popups[1]?.offset, { x: inspectorStackOffsetPx, y: inspectorStackOffsetPx })
+
+  apply([
+    { key: 'patch:3:-2:0', focused: true },
+    { key: 'turtle:2', focused: false },
+  ])
+  assert.equal(popups.length, 2)
+  assert.equal(focusedInspectorPopup(popups)?.key, 'patch:3:-2:0')
+
+  const newest = popups.reduce((latest, popup) => (popup.id > latest.id ? popup : latest))
+  apply([
+    { key: 'patch:3:-2:0', focused: false },
+    { key: 'turtle:2', focused: false },
+    { key: 'turtle:4', focused: true },
+  ])
+  const opened = focusedInspectorPopup(popups)
+  assert.equal(opened?.key, 'turtle:4')
+  assert.deepEqual(opened?.offset, {
+    x: newest.offset.x + inspectorStackOffsetPx,
+    y: newest.offset.y + inspectorStackOffsetPx,
+  })
 })
 
 test('escape closes the one open popup', () => {

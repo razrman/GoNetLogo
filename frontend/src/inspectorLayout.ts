@@ -226,6 +226,85 @@ function sharedOwnAffix(names: readonly string[]): boolean {
   return samePrefix || sameSuffix
 }
 
+// A new popup sits this far from the one it was opened beside.
+export const inspectorStackOffsetPx = 16
+
+export type InspectorPopup = {
+  id: number
+  key: string
+  offset: InspectorOffset
+  z: number
+}
+
+export function inspectorAgentKey(item: {
+  kind: string
+  who?: number | null
+  pxcor?: number | null
+  pycor?: number | null
+  pzcor?: number | null
+}): string {
+  if (item.kind === 'turtle') return `turtle:${item.who ?? 0}`
+  return `patch:${item.pxcor ?? 0}:${item.pycor ?? 0}:${item.pzcor ?? 0}`
+}
+
+export type InspectorServerAgent = { key: string; focused: boolean }
+
+export function focusedInspectorPopup(popups: readonly InspectorPopup[]): InspectorPopup | null {
+  let front: InspectorPopup | null = null
+  for (const popup of popups) {
+    if (!front || popup.z >= front.z) front = popup
+  }
+  return front
+}
+
+// raiseInspectorPopup brings one popup to the front. The focused popup is
+// the one Escape closes, and the one a left-click replaces.
+export function raiseInspectorPopup(popups: readonly InspectorPopup[], key: string): InspectorPopup[] {
+  const current = popups.find((popup) => popup.key === key)
+  if (!current) return [...popups]
+  const max = popups.reduce((highest, popup) => Math.max(highest, popup.z), 0)
+  const fronts = popups.filter((popup) => popup.z === max)
+  if (fronts.length === 1 && fronts[0]?.key === key) return [...popups]
+  return popups.map((popup) => (popup.key === key ? { ...popup, z: max + 1 } : popup))
+}
+
+// reconcileInspectorPopups applies a server inspector list to the popups
+// on screen. One agent disappearing and one appearing is a replace, so
+// that window keeps its place. An added agent opens a new window, offset
+// from the newest one. The focused agent is brought to the front.
+export function reconcileInspectorPopups(
+  previous: readonly InspectorPopup[],
+  agents: readonly InspectorServerAgent[],
+  nextId: number,
+): { popups: InspectorPopup[]; nextId: number } {
+  const serverKeys = new Set(agents.map((agent) => agent.key))
+  const localKeys = new Set(previous.map((popup) => popup.key))
+  const removed = previous.filter((popup) => !serverKeys.has(popup.key))
+  const added = agents.filter((agent) => !localKeys.has(agent.key))
+
+  let id = nextId
+  let next: InspectorPopup[]
+  if (removed.length === 1 && added.length === 1 && removed[0] && added[0]) {
+    const slot = removed[0]
+    const key = added[0].key
+    next = previous.map((popup) => (popup.id === slot.id ? { ...popup, key } : popup))
+  } else {
+    next = previous.filter((popup) => serverKeys.has(popup.key))
+    for (const agent of added) {
+      const anchor = next.reduce<InspectorPopup | null>((latest, popup) => (!latest || popup.id > latest.id ? popup : latest), null)
+      const offset = anchor
+        ? { x: anchor.offset.x + inspectorStackOffsetPx, y: anchor.offset.y + inspectorStackOffsetPx }
+        : { x: 0, y: 0 }
+      const z = next.reduce((highest, popup) => Math.max(highest, popup.z), 0) + 1
+      next = [...next, { id, key: agent.key, offset, z }]
+      id += 1
+    }
+  }
+  const focused = agents.find((agent) => agent.focused)?.key
+  if (focused) next = raiseInspectorPopup(next, focused)
+  return { popups: next, nextId: id }
+}
+
 function clampInspectorAxis(offset: number, size: number, view: number, margin: number): number {
   const min = margin - view / 2 + size / 2
   const max = view / 2 - margin - size / 2

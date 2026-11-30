@@ -42,7 +42,7 @@ func TestSessionMousePaintsAndInspects(t *testing.T) {
 	if _, err := s.RunCommand("crt 1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Inspect(nl.InspectRef{Kind: "turtle", Who: 0}); err != nil {
+	if err := s.Inspect(nl.InspectRef{Kind: "turtle", Who: 0}, false); err != nil {
 		t.Fatal(err)
 	}
 	frame := s.Frame()
@@ -61,5 +61,12 @@ func TestSessionMousePaintsAndInspects(t *testing.T) {
 	frame = s.Frame()
 	if len(frame.Inspections) != 1 || !strings.HasPrefix(frame.Inspections[0].Title, "patch 0 0") {
 		t.Fatalf("primitive inspect %+v", frame.Inspections)
+	}
+	if err := s.Inspect(nl.InspectRef{Kind: "turtle", Who: 0}, true); err != nil {
+		t.Fatal(err)
+	}
+	frame = s.Frame()
+	if len(frame.Inspections) != 2 || !frame.Inspections[1].Focused {
+		t.Fatalf("separate inspect %+v", frame.Inspections)
 	}
 }

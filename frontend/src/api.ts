@@ -533,6 +533,7 @@ export const Frames = `
         pzcor
         title
         dead
+        focused
         variables { name value }
       }
     }

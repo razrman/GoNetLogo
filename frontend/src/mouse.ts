@@ -31,6 +31,18 @@ export function clickNotDrag(dx: number, dy: number, threshold = 5): boolean {
   return dx * dx + dy * dy <= threshold * threshold
 }
 
+export type InspectorClickAction = 'replace' | 'separate' | 'ignore'
+
+// inspectorClickAction chooses what a pointer release does to the inspectors.
+// A left click replaces the focused popup. A right click opens another one.
+// A drag does neither: in the 3D view a right-drag pans the camera.
+export function inspectorClickAction(view: '2d' | '3d', button: number, moved: boolean): InspectorClickAction {
+  if (moved) return 'ignore'
+  if (button === 2 && (view === '2d' || view === '3d')) return 'separate'
+  if (button === 0) return 'replace'
+  return 'ignore'
+}
+
 // screenToWorld is the inverse of worldToScreen. sx and sy are canvas pixels.
 export function screenToWorld(
   sx: number,

@@ -211,6 +211,7 @@ export type Inspection = {
   pzcor?: number | null
   title: string
   dead: boolean
+  focused?: boolean
   variables: InspectionVar[]
 }
 

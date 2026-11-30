@@ -17,6 +17,7 @@ type InspectRef struct {
 type inspected struct {
 	mu    sync.Mutex
 	order []InspectRef
+	focus int
 }
 
 func newInspected() *inspected { return &inspected{} }
@@ -32,6 +33,7 @@ type InspectedAgent struct {
 	Ref       InspectRef
 	Title     string
 	Dead      bool
+	Focused   bool
 	Variables []InspectedVar
 }
 
@@ -40,7 +42,7 @@ func (vm *VM) inspect(v Value) error {
 	if err != nil {
 		return err
 	}
-	vm.watch(ref)
+	vm.Watch(ref)
 	return nil
 }
 
@@ -61,6 +63,11 @@ func (vm *VM) stopInspectingDead() {
 	}
 	vm.inspected.mu.Lock()
 	defer vm.inspected.mu.Unlock()
+	var focus InspectRef
+	haveFocus := vm.inspected.focus >= 0 && vm.inspected.focus < len(vm.inspected.order)
+	if haveFocus {
+		focus = vm.inspected.order[vm.inspected.focus]
+	}
 	kept := make([]InspectRef, 0, len(vm.inspected.order))
 	for _, ref := range vm.inspected.order {
 		if vm.inspectDeadLocked(ref) {
@@ -69,11 +76,28 @@ func (vm *VM) stopInspectingDead() {
 		kept = append(kept, ref)
 	}
 	vm.inspected.order = kept
+	vm.inspected.focus = len(kept) - 1
+	if haveFocus {
+		if i := inspectIndex(kept, focus); i >= 0 {
+			vm.inspected.focus = i
+		}
+	}
+	if vm.inspected.focus < 0 {
+		vm.inspected.focus = 0
+	}
 }
 
-// Watch opens the inspector on one agent. A later inspect replaces it.
+// Watch opens the inspector on one agent. A later inspect replaces the
+// focused popup. An agent that is already open is focused instead.
 func (vm *VM) Watch(ref InspectRef) {
-	vm.watch(ref)
+	vm.openInspect(ref, false)
+}
+
+// WatchSeparate opens another inspector. A right-click uses this so the
+// popup already on screen stays put. An agent that is already open is
+// focused instead of copied.
+func (vm *VM) WatchSeparate(ref InspectRef) {
+	vm.openInspect(ref, true)
 }
 
 // Unwatch closes one inspector. Missing agents are ignored.
@@ -84,11 +108,11 @@ func (vm *VM) Unwatch(ref InspectRef) {
 	vm.inspected.remove(ref)
 }
 
-func (vm *VM) watch(ref InspectRef) {
+func (vm *VM) openInspect(ref InspectRef, separate bool) {
 	if vm == nil || vm.inspected == nil {
 		return
 	}
-	vm.inspected.add(ref)
+	vm.inspected.open(ref, separate)
 }
 
 // InspectionReport is the open inspectors. The caller must not hold the
@@ -109,35 +133,63 @@ func (vm *VM) InspectionReportLocked() []InspectedAgent {
 	}
 	vm.inspected.mu.Lock()
 	order := append([]InspectRef(nil), vm.inspected.order...)
+	focus := vm.inspected.focus
 	vm.inspected.mu.Unlock()
 	out := make([]InspectedAgent, 0, len(order))
-	for _, ref := range order {
-		out = append(out, vm.snapshotInspectLocked(ref))
+	for i, ref := range order {
+		agent := vm.snapshotInspectLocked(ref)
+		agent.Focused = i == focus
+		out = append(out, agent)
 	}
 	return out
 }
 
-// add keeps a single inspector. A click or another inspect replaces it.
-func (list *inspected) add(ref InspectRef) {
+// open keeps one popup per agent. separate appends a popup. Otherwise the
+// focused popup changes agent. An agent that is already open is focused.
+func (list *inspected) open(ref InspectRef, separate bool) {
 	list.mu.Lock()
 	defer list.mu.Unlock()
-	if len(list.order) == 1 && inspectSame(list.order[0], ref) {
+	if i := inspectIndex(list.order, ref); i >= 0 {
+		list.focus = i
 		return
 	}
-	list.order = []InspectRef{ref}
+	if separate || len(list.order) == 0 {
+		list.order = append(list.order, ref)
+		list.focus = len(list.order) - 1
+		return
+	}
+	if list.focus < 0 || list.focus >= len(list.order) {
+		list.focus = len(list.order) - 1
+	}
+	list.order[list.focus] = ref
 }
 
 func (list *inspected) remove(ref InspectRef) bool {
 	list.mu.Lock()
 	defer list.mu.Unlock()
-	for i, have := range list.order {
-		if !inspectSame(have, ref) {
-			continue
-		}
-		list.order = append(list.order[:i], list.order[i+1:]...)
-		return true
+	i := inspectIndex(list.order, ref)
+	if i < 0 {
+		return false
 	}
-	return false
+	list.order = append(list.order[:i], list.order[i+1:]...)
+	switch {
+	case len(list.order) == 0:
+		list.focus = 0
+	case i < list.focus:
+		list.focus--
+	case list.focus >= len(list.order):
+		list.focus = len(list.order) - 1
+	}
+	return true
+}
+
+func inspectIndex(order []InspectRef, ref InspectRef) int {
+	for i, have := range order {
+		if inspectSame(have, ref) {
+			return i
+		}
+	}
+	return -1
 }
 
 func inspectSame(a, b InspectRef) bool {

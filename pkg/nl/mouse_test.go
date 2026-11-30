@@ -135,3 +135,32 @@ end
 		t.Fatalf("second stop: %v", err)
 	}
 }
+
+func TestInspectSeparateKeepsTheOtherPopup(t *testing.T) {
+	vm := newTestVM(t, `
+to setup
+  clear-all
+  crt 2
+end
+`, -1, 1, true, 1)
+	mustCall(t, vm, "setup")
+	vm.Watch(InspectRef{Kind: "turtle", Who: 0})
+	vm.WatchSeparate(InspectRef{Kind: "patch", PX: 0, PY: 0})
+	report := vm.InspectionReport()
+	if len(report) != 2 || report[0].Title != "turtle 0" || !strings.HasPrefix(report[1].Title, "patch 0 0") {
+		t.Fatalf("separate %+v", report)
+	}
+	if !report[1].Focused || report[0].Focused {
+		t.Fatalf("focus %+v", report)
+	}
+	vm.Watch(InspectRef{Kind: "turtle", Who: 1})
+	report = vm.InspectionReport()
+	if len(report) != 2 || report[0].Title != "turtle 0" || report[1].Title != "turtle 1" || !report[1].Focused {
+		t.Fatalf("replace focused %+v", report)
+	}
+	vm.WatchSeparate(InspectRef{Kind: "turtle", Who: 0})
+	report = vm.InspectionReport()
+	if len(report) != 2 || !report[0].Focused || report[1].Focused {
+		t.Fatalf("already open %+v", report)
+	}
+}

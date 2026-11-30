@@ -196,10 +196,12 @@ type Mutation {
   setMouse(sessionId: ID!, down: Boolean!, inside: Boolean!, x: Float!, y: Float!): Boolean!
   """
   Open the agent inspector. kind is "turtle" (who) or "patch" (pxcor, pycor,
-  and pzcor). Allowed while go is running. The same list is what the
-  inspect primitive writes.
+  and pzcor). separate true opens another popup. false, the default,
+  replaces the focused one, which is also what the inspect primitive does.
+  An agent that is already open is focused instead of copied. Allowed
+  while go is running.
   """
-  inspectAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
+  inspectAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int, separate: Boolean): Boolean!
   """Close one agent inspector opened by a click or by inspect."""
   stopInspectingAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
 }
@@ -396,6 +398,8 @@ type Inspection {
   pzcor: Int
   title: String!
   dead: Boolean!
+  """True for the popup a later inspect replaces."""
+  focused: Boolean!
   variables: [InspectionVar!]!
 }
 

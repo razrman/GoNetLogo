@@ -136,13 +136,15 @@ type Frame struct {
 
 // One turtle or patch the inspector is showing.
 type Inspection struct {
-	Kind      string          `json:"kind"`
-	Who       *int            `json:"who,omitempty"`
-	Pxcor     *int            `json:"pxcor,omitempty"`
-	Pycor     *int            `json:"pycor,omitempty"`
-	Pzcor     *int            `json:"pzcor,omitempty"`
-	Title     string          `json:"title"`
-	Dead      bool            `json:"dead"`
+	Kind  string `json:"kind"`
+	Who   *int   `json:"who,omitempty"`
+	Pxcor *int   `json:"pxcor,omitempty"`
+	Pycor *int   `json:"pycor,omitempty"`
+	Pzcor *int   `json:"pzcor,omitempty"`
+	Title string `json:"title"`
+	Dead  bool   `json:"dead"`
+	// True for the popup a later inspect replaces.
+	Focused   bool            `json:"focused"`
 	Variables []InspectionVar `json:"variables"`
 }
 

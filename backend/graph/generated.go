@@ -141,6 +141,7 @@ type ComplexityRoot struct {
 
 	Inspection struct {
 		Dead      func(childComplexity int) int
+		Focused   func(childComplexity int) int
 		Kind      func(childComplexity int) int
 		Pxcor     func(childComplexity int) int
 		Pycor     func(childComplexity int) int
@@ -190,7 +191,7 @@ type ComplexityRoot struct {
 		CreateSession       func(childComplexity int, model string) int
 		GenerateRngSeed     func(childComplexity int, sessionID string) int
 		Go                  func(childComplexity int, sessionID string) int
-		InspectAgent        func(childComplexity int, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) int
+		InspectAgent        func(childComplexity int, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int, separate *bool) int
 		LoadModel           func(childComplexity int, sessionID string, model string) int
 		LoadModelFile       func(childComplexity int, sessionID string, path string) int
 		LoadModelSource     func(childComplexity int, sessionID string, filename string, source string) int
@@ -468,7 +469,7 @@ type MutationResolver interface {
 	GenerateRngSeed(ctx context.Context, sessionID string) (string, error)
 	SetSeedOverride(ctx context.Context, sessionID string, on bool) (*model.Session, error)
 	SetMouse(ctx context.Context, sessionID string, down bool, inside bool, x float64, y float64) (bool, error)
-	InspectAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) (bool, error)
+	InspectAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int, separate *bool) (bool, error)
 	StopInspectingAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) (bool, error)
 }
 type QueryResolver interface {
@@ -971,6 +972,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.Inspection.Dead(childComplexity), true
 
+	case "Inspection.focused":
+		if e.complexity.Inspection.Focused == nil {
+			break
+		}
+
+		return e.complexity.Inspection.Focused(childComplexity), true
+
 	case "Inspection.kind":
 		if e.complexity.Inspection.Kind == nil {
 			break
@@ -1213,7 +1221,7 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 			return 0, false
 		}
 
-		return e.complexity.Mutation.InspectAgent(childComplexity, args["sessionId"].(string), args["kind"].(string), args["who"].(*int), args["pxcor"].(*int), args["pycor"].(*int), args["pzcor"].(*int)), true
+		return e.complexity.Mutation.InspectAgent(childComplexity, args["sessionId"].(string), args["kind"].(string), args["who"].(*int), args["pxcor"].(*int), args["pycor"].(*int), args["pzcor"].(*int), args["separate"].(*bool)), true
 
 	case "Mutation.loadModel":
 		if e.complexity.Mutation.LoadModel == nil {
@@ -3077,10 +3085,12 @@ type Mutation {
   setMouse(sessionId: ID!, down: Boolean!, inside: Boolean!, x: Float!, y: Float!): Boolean!
   """
   Open the agent inspector. kind is "turtle" (who) or "patch" (pxcor, pycor,
-  and pzcor). Allowed while go is running. The same list is what the
-  inspect primitive writes.
+  and pzcor). separate true opens another popup. false, the default,
+  replaces the focused one, which is also what the inspect primitive does.
+  An agent that is already open is focused instead of copied. Allowed
+  while go is running.
   """
-  inspectAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
+  inspectAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int, separate: Boolean): Boolean!
   """Close one agent inspector opened by a click or by inspect."""
   stopInspectingAgent(sessionId: ID!, kind: String!, who: Int, pxcor: Int, pycor: Int, pzcor: Int): Boolean!
 }
@@ -3277,6 +3287,8 @@ type Inspection {
   pzcor: Int
   title: String!
   dead: Boolean!
+  """True for the popup a later inspect replaces."""
+  focused: Boolean!
   variables: [InspectionVar!]!
 }
 
@@ -3755,6 +3767,15 @@ func (ec *executionContext) field_Mutation_inspectAgent_args(ctx context.Context
 		}
 	}
 	args["pzcor"] = arg5
+	var arg6 *bool
+	if tmp, ok := rawArgs["separate"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("separate"))
+		arg6, err = ec.unmarshalOBoolean2ᚖbool(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["separate"] = arg6
 	return args, nil
 }
 
@@ -7805,6 +7826,8 @@ func (ec *executionContext) fieldContext_Frame_inspections(_ context.Context, fi
 				return ec.fieldContext_Inspection_title(ctx, field)
 			case "dead":
 				return ec.fieldContext_Inspection_dead(ctx, field)
+			case "focused":
+				return ec.fieldContext_Inspection_focused(ctx, field)
 			case "variables":
 				return ec.fieldContext_Inspection_variables(ctx, field)
 			}
@@ -8098,6 +8121,50 @@ func (ec *executionContext) _Inspection_dead(ctx context.Context, field graphql.
 }
 
 func (ec *executionContext) fieldContext_Inspection_dead(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Inspection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Inspection_focused(ctx context.Context, field graphql.CollectedField, obj *model.Inspection) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Inspection_focused(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Focused, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Inspection_focused(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Inspection",
 		Field:      field,
@@ -11521,7 +11588,7 @@ func (ec *executionContext) _Mutation_inspectAgent(ctx context.Context, field gr
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().InspectAgent(rctx, fc.Args["sessionId"].(string), fc.Args["kind"].(string), fc.Args["who"].(*int), fc.Args["pxcor"].(*int), fc.Args["pycor"].(*int), fc.Args["pzcor"].(*int))
+		return ec.resolvers.Mutation().InspectAgent(rctx, fc.Args["sessionId"].(string), fc.Args["kind"].(string), fc.Args["who"].(*int), fc.Args["pxcor"].(*int), fc.Args["pycor"].(*int), fc.Args["pzcor"].(*int), fc.Args["separate"].(*bool))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -22381,6 +22448,11 @@ func (ec *executionContext) _Inspection(ctx context.Context, sel ast.SelectionSe
 			}
 		case "dead":
 			out.Values[i] = ec._Inspection_dead(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "focused":
+			out.Values[i] = ec._Inspection_focused(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

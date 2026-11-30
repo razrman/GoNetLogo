@@ -1,7 +1,7 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { assignBitmapSize, blitSource, softwareSurface, type SoftwareSurface } from './canvasSurface'
 import { useViewInput } from './Inspector'
-import { agentUnderPoint, clickNotDrag, clientToWorld } from './mouse'
+import { agentUnderPoint, clickNotDrag, clientToWorld, inspectorClickAction } from './mouse'
 import type { TurtleShape, World } from './types'
 import { beginPatchBlit, canvasTransform, view2dPose, worldToScreen, type View2DWorld } from './view2d'
 import { wrapSegments2D } from './wrapSegment'
@@ -14,7 +14,7 @@ export function WorldCanvas({ world }: { world: World | null }) {
   const worldRef = useRef(world)
   worldRef.current = world
   const input = useViewInput()
-  const press = useRef<{ x: number; y: number } | null>(null)
+  const press = useRef<{ x: number; y: number; button: number } | null>(null)
   const last = useRef({ x: 0, y: 0 })
 
   useEffect(() => {
@@ -68,7 +68,8 @@ export function WorldCanvas({ world }: { world: World | null }) {
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!input) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    press.current = { x: event.clientX, y: event.clientY }
+    press.current = { x: event.clientX, y: event.clientY, button: event.button }
+    if (event.button !== 0) return
     const hit = pointOf(event)
     if (!hit) return
     input.mouse({ kind: 'down', down: true, inside: true, x: hit.point.x, y: hit.point.y })
@@ -85,7 +86,7 @@ export function WorldCanvas({ world }: { world: World | null }) {
     if (!input) return
     const hit = pointOf(event)
     if (!hit) return
-    input.mouse({ kind: 'move', down: press.current != null, inside: overCanvas(event), x: hit.point.x, y: hit.point.y })
+    input.mouse({ kind: 'move', down: press.current?.button === 0, inside: overCanvas(event), x: hit.point.x, y: hit.point.y })
   }
 
   const onPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -98,9 +99,15 @@ export function WorldCanvas({ world }: { world: World | null }) {
     const y = hit?.point.y ?? last.current.y
     const over = overCanvas(event)
     api.mouse({ kind: 'up', down: false, inside: over, x, y })
-    if (!over || !hit || !start || !clickNotDrag(event.clientX - start.x, event.clientY - start.y)) return
+    if (!over || !hit || !start) return
+    const action = inspectorClickAction('2d', start.button, !clickNotDrag(event.clientX - start.x, event.clientY - start.y))
+    if (action === 'ignore') return
     const target = agentUnderPoint(x, y, hit.current.turtles, hit.current, hit.current.minPzcor ?? 0)
-    if (target) api.inspect(target)
+    if (target) api.inspect(target, action === 'separate')
+  }
+
+  const onContextMenu = (event: { preventDefault: () => void }) => {
+    event.preventDefault()
   }
 
   const onPointerLeave = () => {
@@ -118,6 +125,7 @@ export function WorldCanvas({ world }: { world: World | null }) {
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onPointerLeave={onPointerLeave}
+      onContextMenu={onContextMenu}
     />
   )
 }

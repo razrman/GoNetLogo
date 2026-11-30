@@ -281,12 +281,12 @@ func (r *mutationResolver) SetMouse(ctx context.Context, sessionID string, down 
 }
 
 // InspectAgent is the resolver for the inspectAgent field.
-func (r *mutationResolver) InspectAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) (bool, error) {
+func (r *mutationResolver) InspectAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int, separate *bool) (bool, error) {
 	s, err := r.session(sessionID)
 	if err != nil {
 		return false, err
 	}
-	if err := s.Inspect(inspectRef(kind, who, pxcor, pycor, pzcor)); err != nil {
+	if err := s.Inspect(inspectRef(kind, who, pxcor, pycor, pzcor), separate != nil && *separate); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -487,6 +487,12 @@ type mutationResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
 type subscriptionResolver struct{ *Resolver }
 
+// !!! WARNING !!!
+// The code below was going to be deleted when updating resolvers. It has been copied here so you have
+// one last chance to move it out of harms way if you want. There are two reasons this happens:
+//   - When renaming or deleting a resolver the old code will be put in here. You can safely delete
+//     it when you're done.
+//   - You have helper methods in this file. Move them out to keep these resolver files clean.
 func inspectRef(kind string, who, pxcor, pycor, pzcor *int) nl.InspectRef {
 	ref := nl.InspectRef{Kind: kind}
 	if who != nil {
