@@ -163,7 +163,7 @@ func TestBeatboxRuns(t *testing.T) {
 	if err != nil || ticks < 1 {
 		t.Fatalf("ticks %v %v", ticks, err)
 	}
-	for _, name := range []string{"rock1", "seth1", "seth2", "seth3"} {
+	for _, name := range []string{"rock1", "seth1", "seth2", "seth3", "funk1", "reggae1", "bossa1", "boombap1", "shuffle1", "disco1"} {
 		vm.World.SetGlobal("file", Str(name))
 		if _, err := vm.Call("load-file"); err != nil {
 			t.Fatalf("load %s: %v", name, err)

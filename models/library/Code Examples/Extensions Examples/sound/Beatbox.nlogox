@@ -183,6 +183,12 @@ NetLogo's toolbar above)</note>
       <choice type="string" value="seth1"></choice>
       <choice type="string" value="seth2"></choice>
       <choice type="string" value="seth3"></choice>
+      <choice type="string" value="funk1"></choice>
+      <choice type="string" value="reggae1"></choice>
+      <choice type="string" value="bossa1"></choice>
+      <choice type="string" value="boombap1"></choice>
+      <choice type="string" value="shuffle1"></choice>
+      <choice type="string" value="disco1"></choice>
     </chooser>
     <button x="8" y="102" height="40" disableUntilTicks="true" forever="false" kind="Observer" width="107">rewind</button>
     <button x="77" y="288" height="40" disableUntilTicks="true" forever="false" kind="Observer" width="150">turn-all-drums-on</button>
@@ -202,7 +208,7 @@ Colored squares represent drum hits.  The world is a "map" of the composition in
 
 To make a beat, first press the GO button to start the drum machine running.  Then click the mouse in the view to add and remove drum hits.
 
-You can adjust the speed of the music with the BPM (beats per minute) slider, and the volume using the VELOCITY slider.  You can think of velocity as how fast the drumstick hits the drum.  A faster hit makes a louder sound.  The term "velocity" is standard in MIDI.  (MIDI is the underlying music technology that NetLogo's sound extension uses.)
+The file chooser loads rock1, seth1, seth2, seth3, funk1, reggae1, bossa1, boombap1, shuffle1, and disco1. funk1 is a syncopated 16th-note groove with ghost snares and off-beat hats. reggae1 is a one-drop. bossa1, boombap1, shuffle1, and disco1 are the other built-in patterns. Brighter squares are accents and gray squares are ghost notes. Every hit still plays at the velocity slider, which is how this model is built. You can adjust the speed of the music with the BPM (beats per minute) slider, and the volume using the VELOCITY slider.  You can think of velocity as how fast the drumstick hits the drum.  A faster hit makes a louder sound.  The term "velocity" is standard in MIDI.  (MIDI is the underlying music technology that NetLogo's sound extension uses.)
 
 To silence an individual drum, click the white square to the left of the drum's name.  To bring it back, click the same square again.  This lets you experiment with the effect of adding or removing different drums from your beat.
 
@@ -6157,6 +6163,400 @@ Composer
 
 "DRAWING"
 
+</resource>
+    <resource name="funk1" extension="csv">"export-world data (NetLogo 3.1pre1)"
+"Beatbox.nlogo"
+"12/01/2026 00:00:00:000 -0000"
+
+"GLOBALS"
+"min-pxcor","max-pxcor","min-pycor","max-pycor","perspective","subject","bpm","file","mouse-released?","velocity"
+"-16","16","-18","18","0","nobody","120","""funk1""","true","80"
+
+"TURTLES"
+"who","color","heading","xcor","ycor","shape","label","label-color","breed","hidden?","size","pen-size","pen-mode","instrument"
+"0","9.9","90.0","-16.0","17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC BASS DRUM"""
+"1","9.9","90.0","-16.0","16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""BASS DRUM 1"""
+"2","9.9","90.0","-16.0","15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SIDE STICK"""
+"3","9.9","90.0","-16.0","14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC SNARE"""
+"4","9.9","90.0","-16.0","13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HAND CLAP"""
+"5","9.9","90.0","-16.0","12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ELECTRIC SNARE"""
+"6","9.9","90.0","-16.0","11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW FLOOR TOM"""
+"7","9.9","90.0","-16.0","10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CLOSED HI HAT"""
+"8","9.9","90.0","-16.0","9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI FLOOR TOM"""
+"9","9.9","90.0","-16.0","8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""PEDAL HI HAT"""
+"10","9.9","90.0","-16.0","7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TOM"""
+"11","9.9","90.0","-16.0","6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI HAT"""
+"12","9.9","90.0","-16.0","5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW MID TOM"""
+"13","9.9","90.0","-16.0","4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI MID TOM"""
+"14","9.9","90.0","-16.0","3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 1"""
+"15","9.9","90.0","-16.0","2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TOM"""
+"16","9.9","90.0","-16.0","1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 1"""
+"17","9.9","90.0","-16.0","0.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CHINESE CYMBAL"""
+"18","9.9","90.0","-16.0","-1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE BELL"""
+"19","9.9","90.0","-16.0","-2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""TAMBOURINE"""
+"20","9.9","90.0","-16.0","-3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SPLASH CYMBAL"""
+"21","9.9","90.0","-16.0","-4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""COWBELL"""
+"22","9.9","90.0","-16.0","-5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 2"""
+"23","9.9","90.0","-16.0","-6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""VIBRASLAP"""
+"24","9.9","90.0","-16.0","-7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 2"""
+"25","9.9","90.0","-16.0","-8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI BONGO"""
+"26","9.9","90.0","-16.0","-9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW BONGO"""
+"27","9.9","90.0","-16.0","-10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MUTE HI CONGA"""
+"28","9.9","90.0","-16.0","-11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI CONGA"""
+"29","9.9","90.0","-16.0","-12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW CONGA"""
+"30","9.9","90.0","-16.0","-13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TIMBALE"""
+"31","9.9","90.0","-16.0","-14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TIMBALE"""
+"32","9.9","90.0","-16.0","-15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI AGOGO"""
+"33","9.9","90.0","-16.0","-16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW AGOGO"""
+"34","9.9","90.0","-16.0","-17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CABASA"""
+"35","9.9","90.0","-16.0","-18.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MARACAS"""
+"36","15.0","90.0","-15.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"37","15.0","90.0","-3.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"38","15.0","90.0","5.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"39","55.0","90.0","11.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"40","15.0","90.0","-7.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"41","15.0","90.0","9.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"42","5.0","90.0","-9.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"43","5.0","90.0","-5.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"44","5.0","90.0","-1.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"45","5.0","90.0","7.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"46","5.0","90.0","15.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"47","15.0","90.0","-13.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"48","15.0","90.0","-11.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"49","15.0","90.0","-9.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"50","15.0","90.0","-5.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"51","15.0","90.0","-3.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"52","15.0","90.0","-1.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"53","15.0","90.0","3.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"54","15.0","90.0","5.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"55","15.0","90.0","7.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"56","15.0","90.0","11.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"57","15.0","90.0","13.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"58","15.0","90.0","15.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"59","55.0","90.0","-15.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"60","55.0","90.0","-7.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"61","55.0","90.0","1.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"62","55.0","90.0","9.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"63","15.0","90.0","13.0","6.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+
+"DRAWING"
+</resource>
+    <resource name="reggae1" extension="csv">"export-world data (NetLogo 3.1pre1)"
+"Beatbox.nlogo"
+"12/01/2026 00:00:00:000 -0000"
+
+"GLOBALS"
+"min-pxcor","max-pxcor","min-pycor","max-pycor","perspective","subject","bpm","file","mouse-released?","velocity"
+"-16","16","-18","18","0","nobody","120","""reggae1""","true","80"
+
+"TURTLES"
+"who","color","heading","xcor","ycor","shape","label","label-color","breed","hidden?","size","pen-size","pen-mode","instrument"
+"0","9.9","90.0","-16.0","17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC BASS DRUM"""
+"1","9.9","90.0","-16.0","16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""BASS DRUM 1"""
+"2","9.9","90.0","-16.0","15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SIDE STICK"""
+"3","9.9","90.0","-16.0","14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC SNARE"""
+"4","9.9","90.0","-16.0","13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HAND CLAP"""
+"5","9.9","90.0","-16.0","12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ELECTRIC SNARE"""
+"6","9.9","90.0","-16.0","11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW FLOOR TOM"""
+"7","9.9","90.0","-16.0","10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CLOSED HI HAT"""
+"8","9.9","90.0","-16.0","9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI FLOOR TOM"""
+"9","9.9","90.0","-16.0","8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""PEDAL HI HAT"""
+"10","9.9","90.0","-16.0","7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TOM"""
+"11","9.9","90.0","-16.0","6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI HAT"""
+"12","9.9","90.0","-16.0","5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW MID TOM"""
+"13","9.9","90.0","-16.0","4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI MID TOM"""
+"14","9.9","90.0","-16.0","3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 1"""
+"15","9.9","90.0","-16.0","2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TOM"""
+"16","9.9","90.0","-16.0","1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 1"""
+"17","9.9","90.0","-16.0","0.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CHINESE CYMBAL"""
+"18","9.9","90.0","-16.0","-1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE BELL"""
+"19","9.9","90.0","-16.0","-2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""TAMBOURINE"""
+"20","9.9","90.0","-16.0","-3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SPLASH CYMBAL"""
+"21","9.9","90.0","-16.0","-4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""COWBELL"""
+"22","9.9","90.0","-16.0","-5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 2"""
+"23","9.9","90.0","-16.0","-6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""VIBRASLAP"""
+"24","9.9","90.0","-16.0","-7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 2"""
+"25","9.9","90.0","-16.0","-8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI BONGO"""
+"26","9.9","90.0","-16.0","-9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW BONGO"""
+"27","9.9","90.0","-16.0","-10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MUTE HI CONGA"""
+"28","9.9","90.0","-16.0","-11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI CONGA"""
+"29","9.9","90.0","-16.0","-12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW CONGA"""
+"30","9.9","90.0","-16.0","-13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TIMBALE"""
+"31","9.9","90.0","-16.0","-14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TIMBALE"""
+"32","9.9","90.0","-16.0","-15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI AGOGO"""
+"33","9.9","90.0","-16.0","-16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW AGOGO"""
+"34","9.9","90.0","-16.0","-17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CABASA"""
+"35","9.9","90.0","-16.0","-18.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MARACAS"""
+"36","15.0","90.0","1.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"37","15.0","90.0","1.0","15.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"38","15.0","90.0","-11.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"39","15.0","90.0","-3.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"40","15.0","90.0","5.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"41","15.0","90.0","13.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+
+"DRAWING"
+</resource>
+    <resource name="bossa1" extension="csv">"export-world data (NetLogo 3.1pre1)"
+"Beatbox.nlogo"
+"12/01/2026 00:00:00:000 -0000"
+
+"GLOBALS"
+"min-pxcor","max-pxcor","min-pycor","max-pycor","perspective","subject","bpm","file","mouse-released?","velocity"
+"-16","16","-18","18","0","nobody","120","""bossa1""","true","80"
+
+"TURTLES"
+"who","color","heading","xcor","ycor","shape","label","label-color","breed","hidden?","size","pen-size","pen-mode","instrument"
+"0","9.9","90.0","-16.0","17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC BASS DRUM"""
+"1","9.9","90.0","-16.0","16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""BASS DRUM 1"""
+"2","9.9","90.0","-16.0","15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SIDE STICK"""
+"3","9.9","90.0","-16.0","14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC SNARE"""
+"4","9.9","90.0","-16.0","13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HAND CLAP"""
+"5","9.9","90.0","-16.0","12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ELECTRIC SNARE"""
+"6","9.9","90.0","-16.0","11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW FLOOR TOM"""
+"7","9.9","90.0","-16.0","10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CLOSED HI HAT"""
+"8","9.9","90.0","-16.0","9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI FLOOR TOM"""
+"9","9.9","90.0","-16.0","8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""PEDAL HI HAT"""
+"10","9.9","90.0","-16.0","7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TOM"""
+"11","9.9","90.0","-16.0","6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI HAT"""
+"12","9.9","90.0","-16.0","5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW MID TOM"""
+"13","9.9","90.0","-16.0","4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI MID TOM"""
+"14","9.9","90.0","-16.0","3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 1"""
+"15","9.9","90.0","-16.0","2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TOM"""
+"16","9.9","90.0","-16.0","1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 1"""
+"17","9.9","90.0","-16.0","0.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CHINESE CYMBAL"""
+"18","9.9","90.0","-16.0","-1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE BELL"""
+"19","9.9","90.0","-16.0","-2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""TAMBOURINE"""
+"20","9.9","90.0","-16.0","-3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SPLASH CYMBAL"""
+"21","9.9","90.0","-16.0","-4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""COWBELL"""
+"22","9.9","90.0","-16.0","-5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 2"""
+"23","9.9","90.0","-16.0","-6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""VIBRASLAP"""
+"24","9.9","90.0","-16.0","-7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 2"""
+"25","9.9","90.0","-16.0","-8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI BONGO"""
+"26","9.9","90.0","-16.0","-9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW BONGO"""
+"27","9.9","90.0","-16.0","-10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MUTE HI CONGA"""
+"28","9.9","90.0","-16.0","-11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI CONGA"""
+"29","9.9","90.0","-16.0","-12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW CONGA"""
+"30","9.9","90.0","-16.0","-13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TIMBALE"""
+"31","9.9","90.0","-16.0","-14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TIMBALE"""
+"32","9.9","90.0","-16.0","-15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI AGOGO"""
+"33","9.9","90.0","-16.0","-16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW AGOGO"""
+"34","9.9","90.0","-16.0","-17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CABASA"""
+"35","9.9","90.0","-16.0","-18.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MARACAS"""
+"36","15.0","90.0","-15.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"37","55.0","90.0","-3.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"38","55.0","90.0","7.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"39","15.0","90.0","-15.0","15.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"40","15.0","90.0","-9.0","15.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"41","15.0","90.0","-3.0","15.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"42","15.0","90.0","5.0","15.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"43","15.0","90.0","9.0","15.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"44","15.0","90.0","13.0","15.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"45","55.0","90.0","-15.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"46","55.0","90.0","-11.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"47","55.0","90.0","-7.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"48","55.0","90.0","-3.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"49","55.0","90.0","1.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"50","55.0","90.0","5.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"51","55.0","90.0","9.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"52","55.0","90.0","13.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"53","5.0","90.0","-13.0","-18.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"54","5.0","90.0","-5.0","-18.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"55","5.0","90.0","3.0","-18.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"56","5.0","90.0","11.0","-18.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+
+"DRAWING"
+</resource>
+    <resource name="boombap1" extension="csv">"export-world data (NetLogo 3.1pre1)"
+"Beatbox.nlogo"
+"12/01/2026 00:00:00:000 -0000"
+
+"GLOBALS"
+"min-pxcor","max-pxcor","min-pycor","max-pycor","perspective","subject","bpm","file","mouse-released?","velocity"
+"-16","16","-18","18","0","nobody","120","""boombap1""","true","80"
+
+"TURTLES"
+"who","color","heading","xcor","ycor","shape","label","label-color","breed","hidden?","size","pen-size","pen-mode","instrument"
+"0","9.9","90.0","-16.0","17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC BASS DRUM"""
+"1","9.9","90.0","-16.0","16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""BASS DRUM 1"""
+"2","9.9","90.0","-16.0","15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SIDE STICK"""
+"3","9.9","90.0","-16.0","14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC SNARE"""
+"4","9.9","90.0","-16.0","13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HAND CLAP"""
+"5","9.9","90.0","-16.0","12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ELECTRIC SNARE"""
+"6","9.9","90.0","-16.0","11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW FLOOR TOM"""
+"7","9.9","90.0","-16.0","10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CLOSED HI HAT"""
+"8","9.9","90.0","-16.0","9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI FLOOR TOM"""
+"9","9.9","90.0","-16.0","8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""PEDAL HI HAT"""
+"10","9.9","90.0","-16.0","7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TOM"""
+"11","9.9","90.0","-16.0","6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI HAT"""
+"12","9.9","90.0","-16.0","5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW MID TOM"""
+"13","9.9","90.0","-16.0","4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI MID TOM"""
+"14","9.9","90.0","-16.0","3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 1"""
+"15","9.9","90.0","-16.0","2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TOM"""
+"16","9.9","90.0","-16.0","1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 1"""
+"17","9.9","90.0","-16.0","0.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CHINESE CYMBAL"""
+"18","9.9","90.0","-16.0","-1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE BELL"""
+"19","9.9","90.0","-16.0","-2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""TAMBOURINE"""
+"20","9.9","90.0","-16.0","-3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SPLASH CYMBAL"""
+"21","9.9","90.0","-16.0","-4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""COWBELL"""
+"22","9.9","90.0","-16.0","-5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 2"""
+"23","9.9","90.0","-16.0","-6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""VIBRASLAP"""
+"24","9.9","90.0","-16.0","-7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 2"""
+"25","9.9","90.0","-16.0","-8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI BONGO"""
+"26","9.9","90.0","-16.0","-9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW BONGO"""
+"27","9.9","90.0","-16.0","-10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MUTE HI CONGA"""
+"28","9.9","90.0","-16.0","-11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI CONGA"""
+"29","9.9","90.0","-16.0","-12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW CONGA"""
+"30","9.9","90.0","-16.0","-13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TIMBALE"""
+"31","9.9","90.0","-16.0","-14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TIMBALE"""
+"32","9.9","90.0","-16.0","-15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI AGOGO"""
+"33","9.9","90.0","-16.0","-16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW AGOGO"""
+"34","9.9","90.0","-16.0","-17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CABASA"""
+"35","9.9","90.0","-16.0","-18.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MARACAS"""
+"36","15.0","90.0","-15.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"37","15.0","90.0","5.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"38","55.0","90.0","-1.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"39","15.0","90.0","-7.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"40","15.0","90.0","9.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"41","55.0","90.0","-15.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"42","55.0","90.0","-11.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"43","55.0","90.0","-7.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"44","55.0","90.0","-3.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"45","55.0","90.0","1.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"46","55.0","90.0","5.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"47","55.0","90.0","9.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"48","55.0","90.0","13.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+
+"DRAWING"
+</resource>
+    <resource name="shuffle1" extension="csv">"export-world data (NetLogo 3.1pre1)"
+"Beatbox.nlogo"
+"12/01/2026 00:00:00:000 -0000"
+
+"GLOBALS"
+"min-pxcor","max-pxcor","min-pycor","max-pycor","perspective","subject","bpm","file","mouse-released?","velocity"
+"-16","16","-18","18","0","nobody","120","""shuffle1""","true","80"
+
+"TURTLES"
+"who","color","heading","xcor","ycor","shape","label","label-color","breed","hidden?","size","pen-size","pen-mode","instrument"
+"0","9.9","90.0","-16.0","17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC BASS DRUM"""
+"1","9.9","90.0","-16.0","16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""BASS DRUM 1"""
+"2","9.9","90.0","-16.0","15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SIDE STICK"""
+"3","9.9","90.0","-16.0","14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC SNARE"""
+"4","9.9","90.0","-16.0","13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HAND CLAP"""
+"5","9.9","90.0","-16.0","12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ELECTRIC SNARE"""
+"6","9.9","90.0","-16.0","11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW FLOOR TOM"""
+"7","9.9","90.0","-16.0","10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CLOSED HI HAT"""
+"8","9.9","90.0","-16.0","9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI FLOOR TOM"""
+"9","9.9","90.0","-16.0","8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""PEDAL HI HAT"""
+"10","9.9","90.0","-16.0","7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TOM"""
+"11","9.9","90.0","-16.0","6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI HAT"""
+"12","9.9","90.0","-16.0","5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW MID TOM"""
+"13","9.9","90.0","-16.0","4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI MID TOM"""
+"14","9.9","90.0","-16.0","3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 1"""
+"15","9.9","90.0","-16.0","2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TOM"""
+"16","9.9","90.0","-16.0","1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 1"""
+"17","9.9","90.0","-16.0","0.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CHINESE CYMBAL"""
+"18","9.9","90.0","-16.0","-1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE BELL"""
+"19","9.9","90.0","-16.0","-2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""TAMBOURINE"""
+"20","9.9","90.0","-16.0","-3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SPLASH CYMBAL"""
+"21","9.9","90.0","-16.0","-4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""COWBELL"""
+"22","9.9","90.0","-16.0","-5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 2"""
+"23","9.9","90.0","-16.0","-6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""VIBRASLAP"""
+"24","9.9","90.0","-16.0","-7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 2"""
+"25","9.9","90.0","-16.0","-8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI BONGO"""
+"26","9.9","90.0","-16.0","-9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW BONGO"""
+"27","9.9","90.0","-16.0","-10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MUTE HI CONGA"""
+"28","9.9","90.0","-16.0","-11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI CONGA"""
+"29","9.9","90.0","-16.0","-12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW CONGA"""
+"30","9.9","90.0","-16.0","-13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TIMBALE"""
+"31","9.9","90.0","-16.0","-14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TIMBALE"""
+"32","9.9","90.0","-16.0","-15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI AGOGO"""
+"33","9.9","90.0","-16.0","-16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW AGOGO"""
+"34","9.9","90.0","-16.0","-17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CABASA"""
+"35","9.9","90.0","-16.0","-18.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MARACAS"""
+"36","15.0","90.0","-15.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"37","15.0","90.0","1.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"38","15.0","90.0","-7.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"39","15.0","90.0","9.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"40","15.0","90.0","-15.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"41","15.0","90.0","-7.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"42","15.0","90.0","1.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"43","15.0","90.0","9.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"44","55.0","90.0","-9.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"45","55.0","90.0","-1.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"46","55.0","90.0","7.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"47","55.0","90.0","15.0","1.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+
+"DRAWING"
+</resource>
+    <resource name="disco1" extension="csv">"export-world data (NetLogo 3.1pre1)"
+"Beatbox.nlogo"
+"12/01/2026 00:00:00:000 -0000"
+
+"GLOBALS"
+"min-pxcor","max-pxcor","min-pycor","max-pycor","perspective","subject","bpm","file","mouse-released?","velocity"
+"-16","16","-18","18","0","nobody","120","""disco1""","true","80"
+
+"TURTLES"
+"who","color","heading","xcor","ycor","shape","label","label-color","breed","hidden?","size","pen-size","pen-mode","instrument"
+"0","9.9","90.0","-16.0","17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC BASS DRUM"""
+"1","9.9","90.0","-16.0","16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""BASS DRUM 1"""
+"2","9.9","90.0","-16.0","15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SIDE STICK"""
+"3","9.9","90.0","-16.0","14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ACOUSTIC SNARE"""
+"4","9.9","90.0","-16.0","13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HAND CLAP"""
+"5","9.9","90.0","-16.0","12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""ELECTRIC SNARE"""
+"6","9.9","90.0","-16.0","11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW FLOOR TOM"""
+"7","9.9","90.0","-16.0","10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CLOSED HI HAT"""
+"8","9.9","90.0","-16.0","9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI FLOOR TOM"""
+"9","9.9","90.0","-16.0","8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""PEDAL HI HAT"""
+"10","9.9","90.0","-16.0","7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TOM"""
+"11","9.9","90.0","-16.0","6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI HAT"""
+"12","9.9","90.0","-16.0","5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW MID TOM"""
+"13","9.9","90.0","-16.0","4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI MID TOM"""
+"14","9.9","90.0","-16.0","3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 1"""
+"15","9.9","90.0","-16.0","2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TOM"""
+"16","9.9","90.0","-16.0","1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 1"""
+"17","9.9","90.0","-16.0","0.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CHINESE CYMBAL"""
+"18","9.9","90.0","-16.0","-1.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE BELL"""
+"19","9.9","90.0","-16.0","-2.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""TAMBOURINE"""
+"20","9.9","90.0","-16.0","-3.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""SPLASH CYMBAL"""
+"21","9.9","90.0","-16.0","-4.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""COWBELL"""
+"22","9.9","90.0","-16.0","-5.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CRASH CYMBAL 2"""
+"23","9.9","90.0","-16.0","-6.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""VIBRASLAP"""
+"24","9.9","90.0","-16.0","-7.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""RIDE CYMBAL 2"""
+"25","9.9","90.0","-16.0","-8.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI BONGO"""
+"26","9.9","90.0","-16.0","-9.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW BONGO"""
+"27","9.9","90.0","-16.0","-10.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MUTE HI CONGA"""
+"28","9.9","90.0","-16.0","-11.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""OPEN HI CONGA"""
+"29","9.9","90.0","-16.0","-12.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW CONGA"""
+"30","9.9","90.0","-16.0","-13.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI TIMBALE"""
+"31","9.9","90.0","-16.0","-14.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW TIMBALE"""
+"32","9.9","90.0","-16.0","-15.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""HI AGOGO"""
+"33","9.9","90.0","-16.0","-16.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""LOW AGOGO"""
+"34","9.9","90.0","-16.0","-17.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""CABASA"""
+"35","9.9","90.0","-16.0","-18.0","""circle""","","9.9","{breed drummers}","false","0.2","1.0","""up""","""MARACAS"""
+"36","15.0","90.0","-15.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"37","15.0","90.0","-7.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"38","15.0","90.0","1.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"39","15.0","90.0","9.0","16.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"40","15.0","90.0","-7.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"41","15.0","90.0","9.0","14.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"42","55.0","90.0","-7.0","13.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"43","55.0","90.0","9.0","13.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"44","15.0","90.0","-11.0","6.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"45","15.0","90.0","-3.0","6.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"46","15.0","90.0","5.0","6.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"47","15.0","90.0","13.0","6.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"48","55.0","90.0","-13.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"49","55.0","90.0","-9.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"50","55.0","90.0","-5.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"51","55.0","90.0","-1.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"52","55.0","90.0","3.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"53","55.0","90.0","7.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"54","55.0","90.0","11.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+"55","55.0","90.0","15.0","10.0","""square""","","9.9","{breed notes}","false","1.0","1.0","""up""",
+
+"DRAWING"
 </resource>
   </resources>
 </model>
