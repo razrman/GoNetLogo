@@ -92,6 +92,59 @@ data "aws_cloudfront_origin_request_policy" "all_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
+data "aws_cloudfront_origin_request_policy" "cors_s3" {
+  name = "Managed-CORS-S3Origin"
+}
+
+resource "aws_s3_bucket_cors_configuration" "site" {
+  bucket = aws_s3_bucket.site.id
+
+  cors_rule {
+    allowed_headers = ["*"]
+    allowed_methods = ["GET", "HEAD"]
+    allowed_origins = [
+      "https://gonetlogo.app.sapienexmachina.si",
+      "http://localhost:*",
+      "http://127.0.0.1:*",
+    ]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 86400
+  }
+}
+
+# CloudFront does not accept a port wildcard, so localhost is listed with the
+# common dev ports. origin_override makes the edge set ACAO even when a cached
+# object has no CORS headers from S3.
+resource "aws_cloudfront_response_headers_policy" "assets_cors" {
+  name    = "sapienexmachina-assets-cors"
+  comment = "CORS for GoNetLogo soundfont assets under /assets/*"
+
+  cors_config {
+    access_control_allow_credentials = false
+    access_control_allow_headers {
+      items = ["*"]
+    }
+    access_control_allow_methods {
+      items = ["GET", "HEAD", "OPTIONS"]
+    }
+    access_control_allow_origins {
+      items = [
+        "https://gonetlogo.app.sapienexmachina.si",
+        "http://localhost:5173",
+        "http://localhost:4173",
+        "http://localhost:8080",
+        "http://localhost:3000",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:4173",
+        "http://127.0.0.1:8080",
+        "http://127.0.0.1:3000",
+      ]
+    }
+    access_control_max_age_sec = 86400
+    origin_override            = true
+  }
+}
+
 locals {
   contact_origin_domain = trimsuffix(replace(aws_apigatewayv2_api.contact.api_endpoint, "https://", ""), "/")
 }
@@ -133,6 +186,18 @@ resource "aws_cloudfront_distribution" "site" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
     cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+  }
+
+  ordered_cache_behavior {
+    path_pattern               = "/assets/*"
+    target_origin_id           = "s3-site"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.cors_s3.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.assets_cors.id
   }
 
   ordered_cache_behavior {

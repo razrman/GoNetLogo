@@ -54,6 +54,16 @@ or cache behavior) takes about 5–15 minutes to deploy.
 
 If the SES email identity for `jphelps@iaip.com` is ever recreated, SES sends another verification email that John must click.
 
+## Soundfont assets
+
+GoNetLogo instrument samples are served at:
+
+```
+https://app.sapienexmachina.si/assets/soundfont/v1/
+```
+
+They live in the landing bucket under `assets/soundfont/v1/` and are uploaded by hand with Cache-Control `public, max-age=31536000, immutable` (do not pass `--delete` to `aws s3 sync`). CloudFront has a cache behavior for `/assets/*` that forwards `Origin` (managed CORS-S3Origin) and attaches a response headers policy allowing `https://gonetlogo.app.sapienexmachina.si` plus local dev origins. The S3 bucket policy stays CloudFront OAC only.
+
 ## Update the page
 
 ```bash
