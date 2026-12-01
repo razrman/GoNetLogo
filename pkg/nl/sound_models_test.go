@@ -1,10 +1,13 @@
 package nl
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-// Models in the library that declare the sound or table extension.
-// Each one is compiled, then its setup (or the procedure that stands
-// in for setup) and a few steps are run.
+// Models in the library that declare the sound or table extension, plus
+// the models in library/gonetlogotest. Each one is compiled, then its
+// setup (or the procedure that stands in for setup) and a few steps are run.
 func TestSoundAndTableModels(t *testing.T) {
 	models := []struct {
 		name  string
@@ -20,6 +23,8 @@ func TestSoundAndTableModels(t *testing.T) {
 		{"Sound Workbench", "library/Code Examples/Extensions Examples/sound/Sound Workbench.nlogox", []string{"startup", "play"}},
 		{"Percussion Workbench", "library/Code Examples/Extensions Examples/sound/Percussion Workbench.nlogox", []string{"startup", "play"}},
 		{"Table Example", "library/Code Examples/Extensions Examples/table/Table Example.nlogox", []string{"test1"}},
+		{"Bitmap Example", "library/gonetlogotest/Bitmap Example.nlogox", []string{"setup", "show-gray", "show-scaled", "show-channel", "show-difference", "show-drawing", "show-view"}},
+		{"Kelly Criterion", "library/gonetlogotest/Kelly Criterion.nlogox", []string{"setup", "go", "go", "go"}},
 	}
 	for _, m := range models {
 		t.Run(m.name, func(t *testing.T) {
@@ -31,6 +36,16 @@ func TestSoundAndTableModels(t *testing.T) {
 			for i, name := range m.calls {
 				if _, err := vm.Call(name); err != nil {
 					t.Fatalf("%s (%d): %v", name, i, err)
+				}
+			}
+			if m.name == "Bitmap Example" {
+				out, err := vm.ExecuteLine("bitmap:width image")
+				if err != nil || strings.TrimSpace(out) != "8" {
+					t.Fatalf("imported width: %q %v", out, err)
+				}
+				out, err = vm.ExecuteLine("bitmap:height scaled")
+				if err != nil || strings.TrimSpace(out) != "8" {
+					t.Fatalf("scaled height: %q %v", out, err)
 				}
 			}
 		})
