@@ -46,12 +46,6 @@ func spaHandler(content fs.FS) http.Handler {
 		}
 		info, err := fs.Stat(content, name)
 		if err == nil && !info.IsDir() {
-			// Sample files are versioned under soundfont/v1/. A year-long immutable
-			// cache makes the next page load skip the network. Bump that path
-			// when the bytes change.
-			if strings.HasPrefix(name, "soundfont/") {
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			}
 			files.ServeHTTP(w, r)
 			return
 		}

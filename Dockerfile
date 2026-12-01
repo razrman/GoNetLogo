@@ -30,8 +30,6 @@ FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
-# public/soundfont is the FluidR3 GM sample set. Vite copies it into dist,
-# and the server embeds that dist, so the image serves the samples itself.
 COPY frontend/ ./
 RUN npm run build \
  && test -f dist/index.html

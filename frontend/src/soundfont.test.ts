@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
+  DEFAULT_SOUNDFONT_BASE,
   GM_INSTRUMENTS,
   SoundfontCache,
   createSampleOutput,
@@ -12,6 +13,7 @@ import {
   parseSoundfont,
   playbackRate,
   regionFor,
+  soundfontBase,
   type SampleBank,
   type SampleRegion,
 } from './soundfont.ts'
@@ -74,19 +76,20 @@ function encodeBank(kind: number, samples: Uint8Array[], regions: Array<SampleRe
   return out
 }
 
-test('instrument names map to per-program sample files', () => {
+test('instrument names map to per-program sample files on the landing CDN', () => {
   assert.equal(GM_INSTRUMENTS.length, 128)
-  assert.equal(instrumentSampleURL('GLOCKENSPIEL'), '/soundfont/v1/9.gms')
-  assert.equal(instrumentSampleURL('  glockenspiel '), '/soundfont/v1/9.gms')
-  assert.equal(instrumentSampleURL(9), '/soundfont/v1/9.gms')
+  assert.equal(soundfontBase(), DEFAULT_SOUNDFONT_BASE)
+  assert.equal(instrumentSampleURL('GLOCKENSPIEL'), `${DEFAULT_SOUNDFONT_BASE}9.gms`)
+  assert.equal(instrumentSampleURL('  glockenspiel '), `${DEFAULT_SOUNDFONT_BASE}9.gms`)
+  assert.equal(instrumentSampleURL(9), `${DEFAULT_SOUNDFONT_BASE}9.gms`)
   assert.equal(instrumentNumber('HONKY-TONK PIANO'), 3)
-  assert.equal(instrumentSampleURL('HONKY-TONK PIANO'), '/soundfont/v1/3.gms')
-  assert.equal(instrumentSampleURL('ACOUSTIC GRAND PIANO'), '/soundfont/v1/0.gms')
-  assert.equal(instrumentSampleURL('GUNSHOT'), '/soundfont/v1/127.gms')
+  assert.equal(instrumentSampleURL('HONKY-TONK PIANO'), `${DEFAULT_SOUNDFONT_BASE}3.gms`)
+  assert.equal(instrumentSampleURL('ACOUSTIC GRAND PIANO'), `${DEFAULT_SOUNDFONT_BASE}0.gms`)
+  assert.equal(instrumentSampleURL('GUNSHOT'), `${DEFAULT_SOUNDFONT_BASE}127.gms`)
   assert.equal(instrumentSampleURL('not an instrument'), null)
   assert.equal(instrumentSampleURL(128), null)
   assert.equal(instrumentSampleURL(-1), null)
-  assert.equal(drumKitSampleURL(), '/soundfont/v1/drums.gms')
+  assert.equal(drumKitSampleURL(), `${DEFAULT_SOUNDFONT_BASE}drums.gms`)
   const src = readFileSync(new URL('../../pkg/nl/ext/sound/names.go', import.meta.url), 'utf8')
   const block = src.split('var instrumentNames = []string{')[1].split('}')[0]
   const names = [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1])
@@ -273,24 +276,25 @@ test('a failed sample load keeps the synth, and drums wait for the kit', async (
   assert.ok(log.includes('synth-drum 35 80'))
 })
 
-test('the shipped glockenspiel and drum kit cover the notes models play', () => {
-  const glock = parseSoundfont(new Uint8Array(readFileSync(new URL('../public/soundfont/v1/9.gms', import.meta.url))))
-  assert.ok(glock)
-  assert.ok(glock.regions.length > 0)
-  const high = regionFor(glock.regions, 84)
-  assert.ok(high)
-  assert.ok(high.audio.length > 100)
-  const wide = glock.regions.find((zone) => zone.hi > zone.lo)
-  assert.ok(wide)
-  const other = wide.root === wide.lo ? wide.hi : wide.lo
-  assert.notEqual(playbackRate(wide, other), 1)
-  const drums = parseSoundfont(new Uint8Array(readFileSync(new URL('../public/soundfont/v1/drums.gms', import.meta.url))))
-  assert.ok(drums)
-  for (const note of [35, 38, 42, 49]) {
-    assert.ok(regionFor(drums.regions, note), `drum ${note}`)
-  }
-  const notice = readFileSync(new URL('../public/soundfont/v1/NOTICE', import.meta.url), 'utf8')
-  assert.match(notice, /MIT/)
-  assert.match(notice, /Frank Wen/)
-  assert.match(notice, /74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0/)
+test('a failed CDN fetch is remembered so later notes stay on the synth', async () => {
+  const url = instrumentSampleURL(9)
+  assert.ok(url)
+  let calls = 0
+  const cache = new SoundfontCache(async () => {
+    calls += 1
+    return null
+  })
+  const decode = async () => null
+  assert.equal(await cache.load(url, decode), null)
+  assert.equal(await cache.load(url, decode), null)
+  assert.equal(calls, 1)
+  assert.equal(cache.ready(url), null)
+})
+
+test('the repo records the FluidR3 license and where the files are hosted', () => {
+  const note = readFileSync(new URL('../../THIRD_PARTY.md', import.meta.url), 'utf8')
+  assert.match(note, /Fluid/)
+  assert.match(note, /MIT/)
+  assert.match(note, /Frank Wen/)
+  assert.match(note, /https:\/\/app\.sapienexmachina\.si\/assets\/soundfont\/v1\//)
 })

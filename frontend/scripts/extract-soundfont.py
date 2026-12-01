@@ -7,9 +7,11 @@ Each zone keeps the soundfont's key range, root key, tune, and loop; notes
 between sampled keys are pitch-shifted at playback.
 
 The Debian fluid-soundfont-gm 3.1-6 package ships this file at
-/usr/share/sounds/sf2/FluidR3_GM.sf2 (sha256 below). Pass that path:
+/usr/share/sounds/sf2/FluidR3_GM.sf2 (sha256 below). The bytes are not
+committed. They are uploaded to the landing-site CDN; see
+scripts/upload-soundfont.sh.
 
-  python3 frontend/scripts/extract-soundfont.py /path/to/FluidR3_GM.sf2
+  python3 frontend/scripts/extract-soundfont.py /path/to/FluidR3_GM.sf2 build/soundfont/v1
 """
 
 from __future__ import annotations
@@ -464,7 +466,7 @@ def netlogo_names(repo: Path) -> list[str]:
 def main() -> None:
     repo = Path(__file__).resolve().parents[2]
     src = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/sfwork/usr/share/sounds/sf2/FluidR3_GM.sf2")
-    out_dir = Path(sys.argv[2] if len(sys.argv) > 2 else repo / "frontend/public/soundfont/v1")
+    out_dir = Path(sys.argv[2] if len(sys.argv) > 2 else repo / "build/soundfont/v1")
     out_dir.mkdir(parents=True, exist_ok=True)
     sf = load_sf2(src)
     names = netlogo_names(repo)

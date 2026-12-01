@@ -1,11 +1,10 @@
 // General MIDI samples for the sound extension.
 //
-// Fluid Release 3 (Frank Wen, MIT) is encoded one program per file under
-// /soundfont/v1/. Nothing is fetched until a note or drum plays. SoundfontCache
-// keeps the decoded bank in memory and fetchSoundfont stores the bytes in the
-// Cache API. The server marks those files immutable. While a file is still
-// loading, createSampleOutput plays the oscillator synth, then switches a held
-// note over to the sample.
+// Fluid Release 3 (Frank Wen, MIT) is one file per program on the landing-site
+// CDN. Nothing is fetched until a note or drum plays. SoundfontCache keeps the
+// decoded bank in memory and fetchSoundfont stores the bytes in the Cache API.
+// While a file is still loading, or if the CDN request fails, createSampleOutput
+// plays the oscillator synth. A held note switches to the sample when the file arrives.
 
 export const GM_INSTRUMENTS = [
   'ACOUSTIC GRAND PIANO',
@@ -138,8 +137,17 @@ export const GM_INSTRUMENTS = [
   'GUNSHOT',
 ] as const
 
-const SOUNDFONT_DIR = '/soundfont/v1'
+export const DEFAULT_SOUNDFONT_BASE = 'https://app.sapienexmachina.si/assets/soundfont/v1/'
 const CACHE_NAME = 'gonetlogo-soundfont-v1'
+
+// soundfontBase is VITE_SOUNDFONT_BASE when it is set, otherwise the landing CDN.
+// A trailing slash is added so file names join cleanly.
+export function soundfontBase(): string {
+  const configured = import.meta.env?.VITE_SOUNDFONT_BASE
+  const raw = typeof configured === 'string' ? configured.trim() : ''
+  const base = raw !== '' ? raw : DEFAULT_SOUNDFONT_BASE
+  return base.endsWith('/') ? base : `${base}/`
+}
 
 export type SampleRegion = {
   lo: number
@@ -202,11 +210,11 @@ export function instrumentNumber(name: string): number | null {
 export function instrumentSampleURL(instrument: number | string): string | null {
   const program = typeof instrument === 'number' ? instrument : instrumentNumber(instrument)
   if (program == null || program < 0 || program > 127) return null
-  return `${SOUNDFONT_DIR}/${program}.gms`
+  return `${soundfontBase()}${program}.gms`
 }
 
 export function drumKitSampleURL(): string {
-  return `${SOUNDFONT_DIR}/drums.gms`
+  return `${soundfontBase()}drums.gms`
 }
 
 // playbackRate is the sample-rate ratio that shifts a recorded root to note.
@@ -332,27 +340,33 @@ export class SoundfontCache {
   }
 }
 
-// fetchSoundfont reads one instrument file. The Cache API keeps it across
-// reloads; the HTTP cache does too when the server sends a long max-age.
+async function readBody(res: Response): Promise<Uint8Array | null> {
+  if (!res.ok) return null
+  return new Uint8Array(await res.arrayBuffer())
+}
+
+// fetchSoundfont reads one instrument file from the CDN. mode 'cors' is required
+// because the page origin is not the landing site. The Cache API keeps a hit
+// across reloads. A network or CORS failure returns null so the synth continues,
+// and the caller does not log it.
 export async function fetchSoundfont(url: string): Promise<Uint8Array | null> {
   const abs = new URL(url, location.href).href
   try {
     const cache = await caches.open(CACHE_NAME)
     const hit = await cache.match(abs)
-    if (hit?.ok) return new Uint8Array(await hit.arrayBuffer())
-    const res = await fetch(abs)
+    if (hit?.ok) return readBody(hit)
+    const res = await fetch(abs, { mode: 'cors' })
     if (!res.ok) return null
     try {
       await cache.put(abs, res.clone())
     } catch {
       // A private window can refuse the Cache API. The response is still usable.
     }
-    return new Uint8Array(await res.arrayBuffer())
+    return readBody(res)
   } catch {
     try {
-      const res = await fetch(abs)
-      if (!res.ok) return null
-      return new Uint8Array(await res.arrayBuffer())
+      const res = await fetch(abs, { mode: 'cors' })
+      return await readBody(res)
     } catch {
       return null
     }
