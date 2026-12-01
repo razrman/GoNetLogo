@@ -494,6 +494,9 @@ func (s *Session) Close() {
 	s.listeners = map[int]chan struct{}{}
 	close(s.stop)
 	s.mu.Unlock()
+	if vm != nil {
+		vm.DoLocked(func() { vm.StopMusic() })
+	}
 	// Wake subscribers after releasing s.mu. broadcastLocked sends only
 	// while it holds s.mu and only on channels still in the map, so this
 	// close cannot race a send.
@@ -816,6 +819,9 @@ func (s *Session) installLocked(name string, m *nl.FileModel, vm *nl.VM) {
 	}
 	s.pendingOnce = nil
 	s.setRunningLocked(-1, "load")
+	if vm != nil {
+		vm.DoLocked(func() { vm.StopMusic() })
+	}
 	s.frame = 0
 	s.clock = nl.RunClock{}
 	s.pub.Reset()

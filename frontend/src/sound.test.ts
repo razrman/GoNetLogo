@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SoundPlayer, type SoundEvent, type SoundOutput } from './sound.ts'
+import { bindSoundReset, setSharedSoundPlayer, silenceSounds, SoundPlayer, type SoundEvent, type SoundOutput } from './sound.ts'
 
 function harness() {
   const log: string[] = []
@@ -16,7 +16,12 @@ function harness() {
   }
   const player = new SoundPlayer(out, (ms, fn) => {
     log.push(`in ${ms}`)
-    timers.push(fn)
+    const timer = () => fn()
+    timers.push(timer)
+    return () => {
+      const at = timers.indexOf(timer)
+      if (at >= 0) timers.splice(at, 1)
+    }
   })
   return { player, log, timers }
 }
@@ -83,6 +88,36 @@ test('play-note-later waits for the delay, and stop-instrument ends that instrum
   player.handle([note('stop-instrument', { instrument: 40 })])
   assert.ok(log.includes('stop 40 62'))
   assert.equal(log.includes('stop 56 60'), false)
+})
+
+test('silence stops held notes and a note that has not started', () => {
+  const { player, log, timers } = harness()
+  player.handle([
+    note('start-note', { instrument: 40, note: 62, velocity: 80 }),
+    note('play-note-later', { delay: 1, duration: 0.5 }),
+  ])
+  player.silence()
+  assert.ok(log.includes('stop 40 62'))
+  assert.equal(log.filter((line) => line.startsWith('start')).length, 1)
+  for (const timer of [...timers]) timer()
+  assert.equal(log.filter((line) => line.startsWith('start')).length, 1)
+})
+
+test('leaving the page silences the shared player', () => {
+  const { player, log } = harness()
+  const target = new EventTarget()
+  const unbind = bindSoundReset(target)
+  setSharedSoundPlayer(player)
+  player.handle([note('start-note')])
+  target.dispatchEvent(new Event('pagehide'))
+  assert.ok(log.includes('stop 56 60'))
+  setSharedSoundPlayer(player)
+  player.handle([note('start-note', { note: 64 })])
+  target.dispatchEvent(new Event('beforeunload'))
+  assert.ok(log.includes('stop 56 64'))
+  silenceSounds()
+  unbind()
+  setSharedSoundPlayer(null)
 })
 
 test('an empty event list does nothing', () => {

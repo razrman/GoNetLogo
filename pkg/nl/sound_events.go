@@ -13,6 +13,15 @@ type SoundEvent struct {
 	Drum       int
 }
 
+// StopMusic records the same event as sound:stop-music. The client drops
+// every note it is still playing.
+func (vm *VM) StopMusic() {
+	if vm == nil {
+		return
+	}
+	vm.recordSound(SoundEvent{Kind: "stop-music"})
+}
+
 func (vm *VM) recordSound(ev SoundEvent) {
 	if vm == nil {
 		return

@@ -16,10 +16,12 @@ export interface SoundOutput {
   playDrum(drum: number, velocity: number): void
 }
 
-export type Scheduler = (ms: number, fn: () => void) => void
+export type Scheduler = (ms: number, fn: () => void) => void | (() => void)
 
 export class SoundPlayer {
   private active = new Map<string, () => void>()
+  private cancels = new Set<() => void>()
+  private epoch = 0
   private out: SoundOutput
   private schedule: Scheduler
 
@@ -31,6 +33,26 @@ export class SoundPlayer {
   handle(events: SoundEvent[] | null | undefined): void {
     if (!events) return
     for (const ev of events) this.one(ev)
+  }
+
+  // silence stops every held note and drops notes that were waiting to start.
+  silence(): void {
+    this.epoch++
+    for (const stop of this.active.values()) stop()
+    this.active.clear()
+    for (const cancel of this.cancels) cancel()
+    this.cancels.clear()
+  }
+
+  private later(ms: number, fn: () => void): void {
+    const epoch = this.epoch
+    let cancel: void | (() => void)
+    cancel = this.schedule(ms, () => {
+      if (typeof cancel === 'function') this.cancels.delete(cancel)
+      if (epoch !== this.epoch) return
+      fn()
+    })
+    if (typeof cancel === 'function') this.cancels.add(cancel)
   }
 
   private key(instrument: number, note: number): string {
@@ -61,7 +83,7 @@ export class SoundPlayer {
       const key = this.key(ev.instrument, ev.note)
       this.active.set(key, stop)
       const ms = Math.max(0, ev.duration) * 1000
-      this.schedule(ms, () => {
+      this.later(ms, () => {
         if (this.active.get(key) !== stop) return
         this.active.delete(key)
         stop()
@@ -72,7 +94,7 @@ export class SoundPlayer {
       start()
       return
     }
-    this.schedule(wait, start)
+    this.later(wait, start)
   }
 
   private one(ev: SoundEvent): void {
@@ -95,11 +117,9 @@ export class SoundPlayer {
       case 'stop-instrument':
         this.stopInstrument(ev.instrument)
         return
-      case 'stop-music': {
-        for (const stop of this.active.values()) stop()
-        this.active.clear()
+      case 'stop-music':
+        this.silence()
         return
-      }
       case 'play-drum':
         this.out.playDrum(ev.drum, ev.velocity)
         return
@@ -110,11 +130,53 @@ export class SoundPlayer {
 }
 
 let shared: SoundPlayer | null = null
+let audio: AudioContext | null = null
+let unloadBound = false
+
+function browserScheduler(): Scheduler {
+  return (ms, fn) => {
+    const id = window.setTimeout(fn, ms)
+    return () => window.clearTimeout(id)
+  }
+}
+
+// silenceSounds stops sustained notes, delayed notes, and anything still
+// sounding in WebAudio, then drops the context so the next model starts clean.
+export function silenceSounds(): void {
+  shared?.silence()
+  shared = null
+  const ctx = audio
+  audio = null
+  if (ctx && ctx.state !== 'closed') void ctx.close()
+}
+
+// setSharedSoundPlayer installs the player silenceSounds stops.
+export function setSharedSoundPlayer(player: SoundPlayer | null): void {
+  shared = player
+}
+
+// bindSoundReset silences playback when the page is leaving.
+export function bindSoundReset(target: EventTarget): () => void {
+  const fire = () => silenceSounds()
+  target.addEventListener('pagehide', fire)
+  target.addEventListener('beforeunload', fire)
+  return () => {
+    target.removeEventListener('pagehide', fire)
+    target.removeEventListener('beforeunload', fire)
+  }
+}
+
+function bindOnce(target: EventTarget): void {
+  if (unloadBound) return
+  unloadBound = true
+  bindSoundReset(target)
+}
 
 export function playFrameSounds(events: SoundEvent[] | null | undefined): void {
   if (!events || events.length === 0) return
   if (typeof window === 'undefined') return
-  if (!shared) shared = new SoundPlayer(webAudioOutput(), (ms, fn) => window.setTimeout(fn, ms))
+  bindOnce(window)
+  if (!shared) shared = new SoundPlayer(webAudioOutput(), browserScheduler())
   shared.handle(events)
 }
 
@@ -125,8 +187,6 @@ function audioContext(): AudioContext | null {
   if (ctx.state === 'suspended') void ctx.resume()
   return ctx
 }
-
-let audio: AudioContext | null = null
 
 function sharedAudio(): AudioContext | null {
   if (!audio) audio = audioContext()

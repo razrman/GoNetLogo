@@ -42,7 +42,7 @@ import {
   type LibraryEntry,
   type LibraryListing,
 } from './api'
-import { playFrameSounds } from './sound'
+import { playFrameSounds, silenceSounds } from './sound'
 import type { Frame, PlotView, SessionInfo, SystemDynamics, Widget, WorldView } from './types'
 import { viewUpdateChoices, viewUpdatesFromModel, type ViewUpdates } from './viewUpdates'
 import { acceptWidgetYAML, noteDraftApplied, noteDraftTyped, settleWidgetYAML, widgetsApplyEnabled, widgetsLockedMessage } from './widgetsTab'
@@ -283,6 +283,7 @@ export function App() {
     bootedFor.current = who
     let cancel = false
     const adopt = (info: SessionInfo) => {
+      silenceSounds()
       setSessionId(info.id)
       setModelName(info.modelName)
       appliedCode.current = info.code
@@ -723,6 +724,7 @@ export function App() {
   }
 
   function applyOpenedModel(info: SessionInfo) {
+    silenceSounds()
     setModelName(info.modelName)
     appliedCode.current = info.code
     setCode(info.code)
@@ -2414,6 +2416,12 @@ function FrameBridge({
     query: Frames,
     variables: { id: sessionId },
   })
+  useEffect(() => {
+    return () => silenceSounds()
+  }, [sessionId])
+  useEffect(() => {
+    if (res.error) silenceSounds()
+  }, [res.error])
   useEffect(() => {
     if (res.data?.frames) onFrame(res.data.frames)
   }, [res.data, onFrame])
