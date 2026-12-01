@@ -2,9 +2,12 @@
 <model version="NetLogo 7.0.0" snapToGrid="false">
   <code><![CDATA[extensions [ sound ]
 
-;; Kelly Criterion coin-flip betting
-;; Each round a biased coin is flipped. Every strategy bets a fixed fraction of
-;; its current bankroll on the favored side at even money (1:1 payout).
+;; Kelly Criterion coin-flip betting with a learning phase.
+;; The bettor does not know the coin's bias. For the first learning-flips
+;; every strategy bets heads, staking learning-bet of its current bankroll.
+;; Those flips are counted, then a Laplace estimate is frozen and the
+;; favored side is bet with the estimated Kelly fraction. The true bias
+;; slider is read only to generate the coin flip.
 
 breed [ coins coin ]
 breed [ letters letter ]
@@ -22,6 +25,11 @@ globals [
   dollars-lost      ;; whole dollars lost by all four strategies
   last-result       ;; text describing the last flip
   showing-heads?    ;; which face the coin currently shows
+  p-hat             ;; Laplace estimate of P(heads); frozen after learning
+  learned?          ;; true once p-hat and the chosen side are frozen
+  learning-length   ;; tick count at which learning ended
+  phase             ;; "learning, betting heads" or "betting"
+  chosen-side       ;; "betting heads" or "betting tails"
 ]
 
 to setup
@@ -49,20 +57,69 @@ to setup
   set dollars-won 0
   set dollars-lost 0
   set last-result "press go"
+  set p-hat 0.5
+  set learned? false
+  set learning-length 0
   show-face true
   show-score
   ask patch 9 -9 [ set plabel-color white set plabel "" ]
   reset-ticks
+  ifelse learning-flips <= 0
+    [ freeze-estimate ]
+    [ set phase "learning, betting heads"
+      set chosen-side "betting heads" ]
 end
 
 to go
-  if ticks >= rounds [ stop ]
+  ;; rounds counts betting rounds after learning, so the run stops at
+  ;; learning-length + rounds total ticks.
+  if learned? and (ticks - learning-length) >= rounds [ stop ]
   if all-broke? [ stop ]
   let heads? (random-float 1 < p-heads)
   show-face heads?
   ifelse heads? [ set heads-count heads-count + 1 ] [ set tails-count tails-count + 1 ]
+  ifelse learned?
+    [ bet-observed heads? ]
+    [ learn-observed heads?
+      let n heads-count + tails-count
+      set p-hat (heads-count + 1) / (n + 2) ]
+  ask patch 9 -9 [ set plabel-color white set plabel last-result ]
+  show-score
+  tick
+  if not learned? and ticks >= learning-flips [ freeze-estimate ]
+end
+
+;; ---------------------------------------------------------------- learning
+
+;; During learning every strategy stakes learning-bet on heads.
+to learn-observed [ heads? ]
+  let won? heads?
+  record-outcome won?
+  if sound? [ play-flip-sound won? ]
+  let f learning-bet
+  set kelly-bank settle kelly-bank f won?
+  set half-bank settle half-bank f won?
+  set double-bank settle double-bank f won?
+  set fixed-bank settle fixed-bank f won?
+  set last-result (word (ifelse-value heads? [ "HEADS" ] [ "TAILS" ])
+                        (ifelse-value won? [ " - learning, bet won" ] [ " - learning, bet lost" ]))
+end
+
+;; Freeze p-hat from the flips seen so far. Later flips do not update it.
+to freeze-estimate
+  set learning-length ticks
+  set learned? true
+  set phase "betting"
+  ifelse bet-on-heads?
+    [ set chosen-side "betting heads" ]
+    [ set chosen-side "betting tails" ]
+end
+
+;; ---------------------------------------------------------------- betting
+
+to bet-observed [ heads? ]
   let won? (heads? = bet-on-heads?)
-  ifelse won? [ set win-count win-count + 1 ] [ set loss-count loss-count + 1 ]
+  record-outcome won?
   if sound? [ play-flip-sound won? ]
   set kelly-bank settle kelly-bank kelly-fraction won?
   set half-bank settle half-bank (kelly-fraction / 2) won?
@@ -70,29 +127,35 @@ to go
   set fixed-bank settle fixed-bank fixed-fraction won?
   set last-result (word (ifelse-value heads? [ "HEADS" ] [ "TAILS" ])
                         (ifelse-value won? [ " - bet won" ] [ " - bet lost" ]))
-  ask patch 9 -9 [ set plabel-color white set plabel last-result ]
-  show-score
-  tick
 end
 
-;; ---------------------------------------------------------------- betting
+to record-outcome [ won? ]
+  ifelse won? [ set win-count win-count + 1 ] [ set loss-count loss-count + 1 ]
+end
 
-;; probability that the side we bet on comes up
+;; estimated probability that the favored side comes up
 to-report win-probability
-  report max (list p-heads (1 - p-heads))
+  report max (list p-hat (1 - p-hat))
 end
 
-;; we always bet on the more likely side (heads when p >= 0.5)
+;; favored side from the estimate (heads when p-hat >= 0.5)
 to-report bet-on-heads?
-  report p-heads >= 0.5
+  report p-hat >= 0.5
 end
 
-;; Kelly fraction for an even-money bet: f* = p - q / b with b = 1, i.e. 2p - 1
+;; Kelly fraction from the estimate: f* = 2 * max(p-hat, 1 - p-hat) - 1
 to-report kelly-fraction
   report max (list 0 (2 * win-probability - 1))
 end
 
-;; expected log10 growth per flip when betting fraction f
+;; betting rounds completed since learning ended
+to-report betting-rounds
+  ifelse learned?
+    [ report ticks - learning-length ]
+    [ report 0 ]
+end
+
+;; expected log10 growth per flip of fraction f, using the estimated edge
 to-report growth-rate [ f ]
   let p win-probability
   if f >= 1 [ report -1E10 ]  ;; betting everything: one loss means ruin
@@ -168,29 +231,28 @@ end
     <slider x="10" step="0.01" y="60" max="0.99" width="280" display="p-heads" height="50" min="0.01" direction="Horizontal" default="0.6" variable="p-heads"></slider>
     <input x="10" multiline="false" y="115" height="60" variable="initial-bankroll" type="number" width="280">100.0</input>
     <slider x="10" step="0.01" y="180" max="1" width="280" display="fixed-fraction" height="50" min="0" direction="Horizontal" default="0.5" variable="fixed-fraction"></slider>
-    <slider x="10" step="10" y="235" max="5000" width="280" display="rounds" height="50" min="10" direction="Horizontal" default="500.0" variable="rounds"></slider>
+    <slider x="10" step="10" y="235" max="5000" width="280" display="betting rounds" height="50" min="10" direction="Horizontal" default="500.0" variable="rounds"></slider>
     <switch x="10" y="295" height="40" on="true" variable="sound?" width="130" display="sound?"></switch>
-    <monitor x="150" precision="2" y="290" height="60" fontSize="11" width="140" display="Kelly fraction f* = 2p-1">kelly-fraction</monitor>
+    <monitor x="150" precision="2" y="290" height="60" fontSize="11" width="140" display="f* = 2p-1 (est)">kelly-fraction</monitor>
     <monitor x="10" precision="0" y="355" height="60" fontSize="11" width="90" display="heads">heads-count</monitor>
     <monitor x="105" precision="0" y="355" height="60" fontSize="11" width="90" display="tails">tails-count</monitor>
-    <monitor x="200" precision="0" y="355" height="60" fontSize="11" width="90" display="flips">ticks</monitor>
+    <monitor x="200" precision="0" y="355" height="60" fontSize="11" width="90" display="total flips">ticks</monitor>
     <monitor x="10" precision="0" y="420" height="60" fontSize="11" width="280" display="last flip">last-result</monitor>
-    <note x="10" y="490" backgroundDark="0" fontSize="11" width="280" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Each flip, every strategy bets a fraction of its bankroll on the favored side at even money. Kelly bets f* = 2p - 1, half Kelly f*/2, double Kelly 2f*, fixed uses the fixed-fraction slider.</note>
+    <note x="10" y="490" backgroundDark="0" fontSize="11" width="280" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Learning flips: every strategy bets learning-bet on heads. Then p-hat freezes and Kelly uses that estimate. Betting rounds come after learning.</note>
     <monitor x="10" precision="0" y="575" height="50" fontSize="11" width="70" display="wins">win-count</monitor>
     <monitor x="85" precision="0" y="575" height="50" fontSize="11" width="70" display="losses">loss-count</monitor>
     <monitor x="160" precision="0" y="575" height="50" fontSize="11" width="70" display="won $">dollars-won</monitor>
     <monitor x="235" precision="0" y="575" height="50" fontSize="11" width="70" display="lost $">dollars-lost</monitor>
-    <view x="300" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="-10" height="340" showTickCounter="true" patchSize="16.0" fontSize="14" wrappingAllowedY="false" width="340" tickCounterLabel="flips" maxPycor="10" updateMode="1" maxPxcor="10" minPxcor="-10"></view>
+    <view x="300" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="-10" height="340" showTickCounter="true" patchSize="16.0" fontSize="14" wrappingAllowedY="false" width="340" tickCounterLabel="total flips" maxPycor="10" updateMode="1" maxPxcor="10" minPxcor="-10"></view>
     <monitor x="300" precision="0" y="360" height="60" fontSize="11" width="82" display="Kelly $">kelly-bank</monitor>
     <monitor x="385" precision="0" y="360" height="60" fontSize="11" width="82" display="half Kelly $">half-bank</monitor>
     <monitor x="470" precision="0" y="360" height="60" fontSize="11" width="82" display="double Kelly $">double-bank</monitor>
     <monitor x="555" precision="0" y="360" height="60" fontSize="11" width="85" display="fixed $">fixed-bank</monitor>
-    <monitor x="300" precision="4" y="425" height="60" fontSize="11" width="82" display="Kelly g/flip">growth-rate kelly-fraction</monitor>
-    <monitor x="385" precision="4" y="425" height="60" fontSize="11" width="82" display="half g/flip">growth-rate (kelly-fraction / 2)</monitor>
-    <monitor x="470" precision="4" y="425" height="60" fontSize="11" width="82" display="double g/flip">growth-rate (min (list 1 (2 * kelly-fraction)))</monitor>
-    <monitor x="555" precision="4" y="425" height="60" fontSize="11" width="85" display="fixed g/flip">growth-rate fixed-fraction</monitor>
-    <note x="300" y="490" backgroundDark="0" fontSize="11" width="340" markdown="false" height="45" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">g/flip = expected log10 growth per flip: p log(1+f) + q log(1-f). Kelly maximizes it; at 2f* it falls to about zero.</note>
-    <plot x="650" autoPlotX="true" yMax="200.0" autoPlotY="true" yAxis="bankroll ($)" y="10" xMin="0.0" height="270" legend="true" xMax="100.0" yMin="0.0" width="470" xAxis="flips" display="Bankroll">
+    <monitor x="300" precision="4" y="425" height="50" fontSize="11" width="160" display="Kelly g/flip (est)">growth-rate kelly-fraction</monitor>
+    <monitor x="475" precision="4" y="425" height="50" fontSize="11" width="160" display="half g/flip (est)">growth-rate (kelly-fraction / 2)</monitor>
+    <monitor x="300" precision="4" y="485" height="50" fontSize="11" width="160" display="double g/flip (est)">growth-rate (min (list 1 (2 * kelly-fraction)))</monitor>
+    <monitor x="475" precision="4" y="485" height="50" fontSize="11" width="160" display="fixed g/flip (est)">growth-rate fixed-fraction</monitor>
+    <plot x="650" autoPlotX="true" yMax="200.0" autoPlotY="true" yAxis="bankroll ($)" y="10" xMin="0.0" height="270" legend="true" xMax="100.0" yMin="0.0" width="470" xAxis="total flips" display="Bankroll">
       <setup></setup>
       <update></update>
       <pen interval="1.0" mode="0" display="Kelly" color="-10899396" legend="true">
@@ -210,7 +272,7 @@ end
         <update>plot fixed-bank</update>
       </pen>
     </plot>
-    <plot x="650" autoPlotX="true" yMax="3.0" autoPlotY="true" yAxis="log10 bankroll" y="290" xMin="0.0" height="245" legend="true" xMax="100.0" yMin="-2.0" width="470" xAxis="flips" display="log10 Bankroll">
+    <plot x="650" autoPlotX="true" yMax="3.0" autoPlotY="true" yAxis="log10 bankroll" y="290" xMin="0.0" height="245" legend="true" xMax="100.0" yMin="-2.0" width="470" xAxis="total flips" display="log10 Bankroll">
       <setup></setup>
       <update></update>
       <pen interval="1.0" mode="0" display="Kelly" color="-10899396" legend="true">
@@ -230,17 +292,39 @@ end
         <update>plot log-bank fixed-bank</update>
       </pen>
     </plot>
+    <slider x="10" step="1" y="640" max="500" width="280" display="learning-flips" height="50" min="0" direction="Horizontal" default="100" variable="learning-flips"></slider>
+    <slider x="300" step="0.01" y="640" max="0.5" width="340" display="learning-bet" height="50" min="0" direction="Horizontal" default="0.05" variable="learning-bet"></slider>
+    <monitor x="10" precision="0" y="700" height="55" fontSize="11" width="250" display="phase">phase</monitor>
+    <monitor x="270" precision="0" y="700" height="55" fontSize="11" width="180" display="chosen side">chosen-side</monitor>
+    <monitor x="460" precision="3" y="700" height="55" fontSize="11" width="170" display="estimated p (p-hat)">p-hat</monitor>
+    <monitor x="640" precision="2" y="700" height="55" fontSize="11" width="150" display="true p-heads">p-heads</monitor>
+    <monitor x="800" precision="0" y="700" height="55" fontSize="11" width="150" display="betting rounds">betting-rounds</monitor>
+    <note x="10" y="765" backgroundDark="0" fontSize="11" width="940" markdown="false" height="80" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">During learning, every strategy bets learning-bet of its bankroll on heads. Wins, losses, dollars, sounds, and bankrolls all update. After learning-flips, p-hat = (heads + 1) / (n + 2) freezes, the favored side is chosen, and Kelly, half, and double use f* from that estimate. Fixed still uses fixed-fraction, on the chosen side. g/flip (est) uses p-hat, not the true coin. Betting rounds count only after learning, so total flips = learning-flips + betting rounds.</note>
   </widgets>
   <info><![CDATA[## WHAT IS IT?
 
-This model shows the **Kelly criterion**: how much of your bankroll you should bet on a favorable, repeated wager so that your money grows as fast as possible over the long run.
+This model shows the **Kelly criterion** when the bettor does **not** know the coin's bias ahead of time.
 
-A biased coin lands heads with probability **p** (the `p-heads` slider). Every round, four gamblers who all start with the same `initial-bankroll` bet on the favored side at even money (a winning bet pays 1:1). They differ only in what fraction of their *current* bankroll they risk:
+The coin lands heads with probability **p** (the `p-heads` slider). That slider is the true coin. The strategies never read it. They only see the flips. A winning bet pays 1:1, and each wager is `ceiling` of the fraction times the current bankroll, so stakes are whole dollars.
 
-* **Kelly** bets the Kelly fraction f\*.
+For the first `learning-flips` flips (default 100), all four gamblers bet on **heads**. Each stakes the same `learning-bet` fraction of its current bankroll (default 0.05, and the slider only goes up to 0.5). Wins, losses, dollars won and lost, sounds, and bankrolls all update during this phase. The phase monitor reads **learning, betting heads**, and the last-flip label looks like `HEADS - learning, bet won`.
+
+When those flips are done, the bettor freezes a Laplace estimate of the bias
+
+    p-hat = (heads + 1) / (n + 2)
+
+so the estimate is never exactly 0 or 1. The favored side is heads when p-hat is at least 0.5, otherwise tails. The Kelly fraction from that estimate is
+
+    f* = 2 * max(p-hat, 1 - p-hat) - 1
+
+and it does not update on later flips.
+
+* **Kelly** bets f\*.
 * **Half Kelly** bets f\* / 2.
 * **Double Kelly** bets 2 f\* (capped at 100%).
-* **Fixed** bets whatever fraction you set with the `fixed-fraction` slider.
+* **Fixed** bets the `fixed-fraction` slider, on the side chosen from p-hat.
+
+The `betting rounds` slider counts only the bets after learning. Total flips = learning-flips + betting rounds. With `learning-flips` at 0 there is no sample, p-hat stays 1/2, and f\* is 0.
 
 ## HOW IT WORKS
 
@@ -250,48 +334,54 @@ For a bet that pays **b** to 1 and wins with probability **p** (loses with proba
 
 For an even-money coin bet, b = 1, so
 
-    f* = p - (1 - p) = 2p - 1
+    f* = 2p - 1
 
-With p = 0.60 that is 20% of the bankroll on every flip. If p is below 0.5 the model simply bets on tails, which wins with probability 1 - p. When p = 0.5 there is no edge, so f\* = 0 and Kelly does not bet at all.
+Here **p** is the estimated chance that the *chosen* side comes up, max(p-hat, 1 - p-hat), not the true coin. With an estimated heads rate of 0.60 that is 20% of the bankroll on heads. If p-hat is 0.40 the model bets on tails and f\* is still 20%. When the estimate is 0.5 there is no edge, so f\* = 0 and Kelly, half, and double do not bet. Fixed still bets `fixed-fraction` on heads, because a tie goes to heads.
 
-Why this fraction? After many rounds your bankroll is your starting money multiplied by (1 + f) for every win and (1 - f) for every loss. What matters in the long run is the **expected log growth per bet**:
+Why this fraction? After many rounds a bankroll is the starting money multiplied by (1 + f) for every win and (1 - f) for every loss. What matters in the long run is the **expected log growth per bet**:
 
     g(f) = p log(1 + f) + q log(1 - f)
 
-Setting dg/df = 0 gives f = p - q, the Kelly fraction. Betting f\* maximizes g, so a Kelly bettor eventually overtakes, with probability approaching 1, any bettor using a different fixed fraction.
+Setting dg/df = 0 gives f = p - q, the Kelly fraction. Betting f\* maximizes g for the estimated edge. The g/flip monitors use that estimate. They are labeled **(est)** so they are not read as the true coin's growth rate. During learning the stake actually placed is `learning-bet` on heads; the g/flip numbers describe the frozen Kelly fractions.
 
 ## WHY OVER-BETTING RUINS YOU
 
 g(f) is a hill. Bet less than f\* and you grow more slowly but more smoothly (half Kelly keeps about 75% of the growth with much smaller swings). Bet more than f\* and growth falls off quickly: at exactly 2 f\* the expected log growth is about **zero**, and beyond that it is negative, so the bankroll shrinks toward zero even though every single bet has a positive expected value. A loss of fraction f needs a gain of f / (1 - f) to recover, so big bets punish losses more than they reward wins. Betting 100% means the first loss wipes you out.
 
-The arithmetic mean of an over-bettor's bankroll can still look huge (a few lucky runs dominate it), but the *typical* (median) outcome is ruin. That is the difference between maximizing expected wealth and maximizing expected log wealth.
+The arithmetic mean of an over-bettor's bankroll can still look huge (a few lucky runs dominate it), but the *typical* (median) outcome is ruin. That is the difference between maximizing expected wealth and maximizing expected log wealth. Learning makes this sharper: the f\* you freeze can be the wrong size when the sample is short, and double Kelly magnifies that mistake.
 
 ## HOW TO USE IT
 
-1. Set `p-heads` (default 0.60) and `initial-bankroll` (default $100).
-2. Optionally set `fixed-fraction` to compare your own bet size, and `rounds` for how many flips to run.
+1. Set the true coin with `p-heads` (default 0.60). Set `learning-flips` (default 100) and `learning-bet` (default 0.05).
+2. Set `initial-bankroll` (default $100). Optionally set `fixed-fraction`, and set `betting rounds` for how many bets to place after learning.
 3. Press **setup**, then **go** to flip continuously or **flip once** for a single round.
-4. `sound?` plays a soft high bell on a winning flip and a splat on a losing one. Turn it off for a silent run.
+4. `sound?` plays a Glockenspiel ping on a winning bet and a bass drum plus crash on a losing one, including during learning. Turn it off for a silent run.
 
-The view shows the coin landing, without a spin: **gold with an H** for heads, **blue with a T** for tails. Labels on the view and the monitors show wins, losses, and the whole dollars won and lost. Monitors also show each bankroll, the Kelly fraction, the expected log growth rates, and the head and tail counts.
+The view shows the coin landing, without a spin: **gold with an H** for heads, **blue with a T** for tails. The tick counter is **total flips**, learning plus betting. Labels on the view and the monitors show wins, losses, and the whole dollars won and lost.
 
-The **Bankroll** plot shows dollars; the **log10 Bankroll** plot shows the same data on a log scale, where steady exponential growth is a straight line whose slope is the growth rate. Bankrolls that fall below $0.01 are treated as ruined and stop betting.
+Monitors also show the phase (**learning, betting heads** or **betting**), the chosen side, estimated p (p-hat), the true `p-heads`, the estimated Kelly fraction, each bankroll, and the estimated log growth rates.
+
+The **Bankroll** plot shows dollars, including the learning bets, so the four lines move together at first and then split. The **log10 Bankroll** plot shows the same data on a log scale, where steady exponential growth is a straight line whose slope is the growth rate. Bankrolls that fall below $0.01 are treated as ruined and stop betting.
 
 ## THINGS TO NOTICE
 
-* Kelly (green) is usually ahead after a few hundred flips.
+* During learning the four bankrolls stay in step, because they stake the same fraction on heads.
+* After learning they separate. Kelly (green) is usually ahead after a few hundred betting rounds when p-hat is close to the truth.
 * Double Kelly (red) swings wildly and, over long runs, tends to drift sideways or down.
 * Half Kelly (blue) trails Kelly but has much smaller drawdowns.
+* p-hat and the chosen side stop changing once the phase monitor says **betting**.
 
 ## THINGS TO TRY
 
+* Set `p-heads` to 0.25 with 100 learning flips and a large `initial-bankroll` (or a smaller `learning-bet`). A $100 bank often goes broke while every strategy is still betting heads, and the run stops before p-hat can freeze. When the sample finishes, the chosen side should be tails, and p-hat should land near the true probability.
+* Set `learning-flips` to 0. With no data, p-hat is 1/2 and f\* is 0.
 * Set `fixed-fraction` just below and just above 2 f\*. Where does long-run growth turn negative?
-* Set `p-heads` to 0.5. What happens to every strategy?
-* Set `p-heads` to 0.9. How big is f\* now, and how fast does Kelly grow?
+* Set `p-heads` to 0.9 and compare a short learning sample with a long one. How far is p-hat from the truth, and how fast does Kelly grow?
 
 ## EXTENDING THE MODEL
 
 * Add a payout-odds slider b and use f\* = p - q / b.
+* Keep updating p-hat during the betting rounds instead of freezing it.
 * Run many gamblers per strategy and plot the median bankroll.
 
 ## RELATED MODELS
