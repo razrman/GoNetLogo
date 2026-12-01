@@ -196,7 +196,8 @@ function sharedAudio(): AudioContext | null {
 
 export function waveFor(program: number): OscillatorType {
   const family = Math.floor(program / 8)
-  if (family === 0 || family === 4 || family === 5) return 'triangle'
+  // Pianos, chromatic percussion (celesta, glockenspiel, bells), basses, and strings.
+  if (family === 0 || family === 1 || family === 4 || family === 5) return 'triangle'
   if (family === 2 || family === 9 || family === 11) return 'sine'
   if (family === 7 || family === 10) return 'square'
   return 'sawtooth'

@@ -38,6 +38,18 @@ func TestSoundAndTableModels(t *testing.T) {
 					t.Fatalf("%s (%d): %v", name, i, err)
 				}
 			}
+			if m.name == "Kelly Criterion" {
+				var kinds []string
+				for _, ev := range vm.SoundsSince(0) {
+					kinds = append(kinds, ev.Kind)
+					if ev.Kind != "play-note" && ev.Kind != "play-drum" {
+						t.Fatalf("flip sound: %+v", ev)
+					}
+				}
+				if len(kinds) == 0 {
+					t.Fatal("sound? played nothing")
+				}
+			}
 			if m.name == "Bitmap Example" {
 				out, err := vm.ExecuteLine("bitmap:width image")
 				if err != nil || strings.TrimSpace(out) != "8" {

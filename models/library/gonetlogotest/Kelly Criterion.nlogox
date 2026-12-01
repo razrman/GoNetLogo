@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <model version="NetLogo 7.0.0" snapToGrid="false">
-  <code><![CDATA[;; Kelly Criterion coin-flip betting
+  <code><![CDATA[extensions [ sound ]
+
+;; Kelly Criterion coin-flip betting
 ;; Each round a biased coin is flipped. Every strategy bets a fixed fraction of
 ;; its current bankroll on the favored side at even money (1:1 payout).
 
@@ -52,6 +54,7 @@ to go
   show-face heads?
   ifelse heads? [ set heads-count heads-count + 1 ] [ set tails-count tails-count + 1 ]
   let won? (heads? = bet-on-heads?)
+  if sound? [ play-flip-sound won? ]
   set kelly-bank settle kelly-bank kelly-fraction won?
   set half-bank settle half-bank (kelly-fraction / 2) won?
   set double-bank settle double-bank (min (list 1 (2 * kelly-fraction))) won?
@@ -100,6 +103,15 @@ end
 ;; log10 of a bankroll, floored at one cent so ruined bankrolls stay plottable
 to-report log-bank [ bank ]
   report log (max (list 0.01 bank)) 10
+end
+
+;; A win is a short bright bell. A loss is a low thud plus a noise burst,
+;; which is the splat this player's drums can make.
+to play-flip-sound [ won? ]
+  ifelse won?
+    [ sound:play-note "Glockenspiel" 84 90 0.3 ]
+    [ sound:play-drum "Acoustic Bass Drum" 120
+      sound:play-drum "Crash Cymbal 1" 80 ]
 end
 
 ;; ---------------------------------------------------------------- the coin
@@ -152,6 +164,7 @@ end
     <slider x="10" step="0.01" y="180" max="1" width="280" display="fixed-fraction" height="50" min="0" direction="Horizontal" default="0.5" variable="fixed-fraction"></slider>
     <slider x="10" step="10" y="235" max="5000" width="280" display="rounds" height="50" min="10" direction="Horizontal" default="500.0" variable="rounds"></slider>
     <switch x="10" y="295" height="40" on="true" variable="animate?" width="130" display="animate?"></switch>
+    <switch x="10" y="575" height="40" on="true" variable="sound?" width="130" display="sound?"></switch>
     <monitor x="150" precision="2" y="290" height="60" fontSize="11" width="140" display="Kelly fraction f* = 2p-1">kelly-fraction</monitor>
     <monitor x="10" precision="0" y="355" height="60" fontSize="11" width="90" display="heads">heads-count</monitor>
     <monitor x="105" precision="0" y="355" height="60" fontSize="11" width="90" display="tails">tails-count</monitor>
@@ -249,7 +262,7 @@ The arithmetic mean of an over-bettor's bankroll can still look huge (a few luck
 1. Set `p-heads` (default 0.60) and `initial-bankroll` (default $100).
 2. Optionally set `fixed-fraction` to compare your own bet size, and `rounds` for how many flips to run.
 3. Press **setup**, then **go** to flip continuously or **flip once** for a single round.
-4. Turn `animate?` off to run thousands of flips quickly.
+4. Turn `animate?` off to run thousands of flips quickly. `sound?` plays a bell on a winning flip and a splat on a losing one; turn it off for a long silent run.
 
 The view shows the coin spinning and landing: **gold with an H** for heads, **blue with a T** for tails. Monitors show each bankroll, the Kelly fraction, the expected log growth rates, and the head and tail counts.
 

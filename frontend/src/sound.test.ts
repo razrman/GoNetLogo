@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bindSoundReset, setSharedSoundPlayer, silenceSounds, SoundPlayer, type SoundEvent, type SoundOutput } from './sound.ts'
+import { bindSoundReset, setSharedSoundPlayer, silenceSounds, SoundPlayer, waveFor, type SoundEvent, type SoundOutput } from './sound.ts'
 
 function harness() {
   const log: string[] = []
@@ -118,6 +118,18 @@ test('leaving the page silences the shared player', () => {
   silenceSounds()
   unbind()
   setSharedSoundPlayer(null)
+})
+
+test('a glockenspiel ping is a bright triangle and a splat is a thud plus noise', () => {
+  assert.equal(waveFor(9), 'triangle')
+  assert.equal(waveFor(8), 'triangle')
+  const { player, log } = harness()
+  player.handle([
+    note('play-note', { instrument: 9, note: 84, velocity: 90, duration: 0.3 }),
+    note('play-drum', { drum: 35, velocity: 120 }),
+    note('play-drum', { drum: 49, velocity: 80 }),
+  ])
+  assert.deepEqual(log, ['start 9 84 90', 'in 300', 'drum 35 120', 'drum 49 80'])
 })
 
 test('an empty event list does nothing', () => {
