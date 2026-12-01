@@ -5,7 +5,6 @@ import (
 	"image/color"
 	"math"
 	"os"
-	"strconv"
 	"strings"
 
 	"gonetlogo/pkg/nl/ext/bitmap"
@@ -22,123 +21,106 @@ func (vm *VM) importWorld(text string) error {
 		return fmt.Errorf("import-a:world: the text is not an export-world file")
 	}
 	w := vm.World
+	var globalHeader, globalVals []string
 	if rows := sections["GLOBALS"]; len(rows) >= 2 {
-		header := parseCSV(rows[0])
-		vals := parseCSV(rows[1])
+		globalHeader = parseCSV(rows[0])
+		globalVals = parseCSV(rows[1])
 		minX, maxX := w.MinPxcor, w.MaxPxcor
 		minY, maxY := w.MinPycor, w.MaxPycor
-		for i, name := range header {
-			if i >= len(vals) {
+		for i, name := range globalHeader {
+			if i >= len(globalVals) {
 				break
+			}
+			n, ok := literalInt(w, globalVals[i])
+			if !ok {
+				continue
 			}
 			switch name {
 			case "min-pxcor":
-				if n, err := strconv.Atoi(vals[i]); err == nil {
-					minX = n
-				}
+				minX = n
 			case "max-pxcor":
-				if n, err := strconv.Atoi(vals[i]); err == nil {
-					maxX = n
-				}
+				maxX = n
 			case "min-pycor":
-				if n, err := strconv.Atoi(vals[i]); err == nil {
-					minY = n
-				}
+				minY = n
 			case "max-pycor":
-				if n, err := strconv.Atoi(vals[i]); err == nil {
-					maxY = n
-				}
+				maxY = n
 			}
 		}
 		if minX != w.MinPxcor || maxX != w.MaxPxcor || minY != w.MinPycor || maxY != w.MaxPycor {
 			w.Resize(minX, maxX, minY, maxY, w.WrapX, w.WrapY)
 		}
-		for i, name := range header {
-			if i >= len(vals) {
-				break
-			}
-			if _, ok := w.globals[name]; !ok {
-				continue
-			}
-			w.globals[name] = logoImportValue(vals[i])
-		}
 	}
 	w.ClearTurtles()
 	w.ClearDrawing()
+	// Turtles are created before their variables are read, and globals
+	// are applied last, so {turtle N} can point at an imported turtle.
+	type importedTurtle struct {
+		t      *Turtle
+		fields []string
+	}
+	var turtles []importedTurtle
+	var turtleHeader []string
+	var turtleCols map[string]int
+	if rows := sections["TURTLES"]; len(rows) >= 2 {
+		turtleHeader = parseCSV(rows[0])
+		turtleCols = indexCols(turtleHeader)
+		for _, row := range rows[1:] {
+			if strings.TrimSpace(row) == "" {
+				continue
+			}
+			fields := parseCSV(row)
+			who, ok := literalInt(w, field(fields, turtleCols, "who"))
+			if !ok {
+				continue
+			}
+			x, _ := literalNumber(w, field(fields, turtleCols, "xcor"))
+			y, _ := literalNumber(w, field(fields, turtleCols, "ycor"))
+			heading, _ := literalNumber(w, field(fields, turtleCols, "heading"))
+			breed, err := importBreed(w, field(fields, turtleCols, "breed"))
+			if err != nil {
+				return err
+			}
+			t := w.CreateTurtle(breed, x, y, 0, int(heading))
+			adoptWho(w, t, who)
+			turtles = append(turtles, importedTurtle{t: t, fields: fields})
+		}
+	}
+	for _, row := range turtles {
+		if err := applyTurtleImport(w, row.t, turtleHeader, turtleCols, row.fields); err != nil {
+			return err
+		}
+	}
 	if rows := sections["PATCHES"]; len(rows) >= 2 {
 		header := parseCSV(rows[0])
 		col := indexCols(header)
 		for _, row := range rows[1:] {
 			fields := parseCSV(row)
-			px, err1 := strconv.Atoi(field(fields, col, "pxcor"))
-			py, err2 := strconv.Atoi(field(fields, col, "pycor"))
-			if err1 != nil || err2 != nil {
+			px, ok1 := literalInt(w, field(fields, col, "pxcor"))
+			py, ok2 := literalInt(w, field(fields, col, "pycor"))
+			if !ok1 || !ok2 {
 				continue
 			}
 			p := w.GetPatch(px, py)
 			if p == nil {
 				continue
 			}
-			if c, err := strconv.ParseFloat(field(fields, col, "pcolor"), 64); err == nil {
-				p.PColor = c
-				p.HasRGB = false
-			}
-			if label := field(fields, col, "plabel"); label != "" {
-				p.Label = Str(label)
-			}
-			if c, err := strconv.ParseFloat(field(fields, col, "plabel-color"), 64); err == nil {
-				if p.Vars == nil {
-					p.Vars = map[string]Value{}
-				}
-				p.Vars["plabel-color"] = Num(c)
+			if err := applyPatchImport(w, p, header, col, fields); err != nil {
+				return err
 			}
 		}
 	}
-	if rows := sections["TURTLES"]; len(rows) >= 2 {
-		header := parseCSV(rows[0])
-		col := indexCols(header)
-		for _, row := range rows[1:] {
-			fields := parseCSV(row)
-			if strings.TrimSpace(row) == "" {
-				continue
-			}
-			who, err := strconv.Atoi(field(fields, col, "who"))
-			if err != nil {
-				continue
-			}
-			x, _ := strconv.ParseFloat(field(fields, col, "xcor"), 64)
-			y, _ := strconv.ParseFloat(field(fields, col, "ycor"), 64)
-			heading, _ := strconv.ParseFloat(field(fields, col, "heading"), 64)
-			breed := breedName(field(fields, col, "breed"))
-			t := w.CreateTurtle(breed, x, y, 0, int(heading))
-			adoptWho(w, t, who)
-			if c, err := strconv.ParseFloat(field(fields, col, "color"), 64); err == nil {
-				t.Color = c
-				t.HasRGB = false
-			}
-			if shape := field(fields, col, "shape"); shape != "" {
-				t.Shape = shape
-			}
-			if size, err := strconv.ParseFloat(field(fields, col, "size"), 64); err == nil && size > 0 {
-				t.Size = size
-			}
-			t.Heading = heading
-			t.Label = Str(field(fields, col, "label"))
-			t.Hidden = field(fields, col, "hidden?") == "true"
-			if t.Vars == nil {
-				t.Vars = map[string]Value{}
-			}
-			for _, name := range header {
-				switch name {
-				case "who", "color", "heading", "xcor", "ycor", "shape", "label", "label-color",
-					"breed", "hidden?", "size", "pen-size", "pen-mode":
-					continue
-				}
-				if i, ok := col[name]; ok && i < len(fields) && fields[i] != "" {
-					t.Vars[name] = logoImportValue(fields[i])
-				}
-			}
+	for i, name := range globalHeader {
+		if i >= len(globalVals) {
+			break
 		}
+		if _, ok := w.globals[name]; !ok {
+			continue
+		}
+		v, err := readLogoLiteral(w, globalVals[i])
+		if err != nil {
+			return err
+		}
+		w.globals[name] = v
 	}
 	return nil
 }
@@ -246,15 +228,179 @@ func adoptWho(w *World, t *Turtle, who int) {
 	}
 }
 
-func breedName(s string) string {
-	s = strings.TrimSpace(s)
-	if strings.HasPrefix(s, "{breed ") && strings.HasSuffix(s, "}") {
-		return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "{breed "), "}"))
+func importBreed(w *World, raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "{all-turtles}" {
+		return "turtles", nil
 	}
-	if s == "{all-turtles}" || s == "" {
-		return "turtles"
+	v, err := readLogoLiteral(w, raw)
+	if err != nil {
+		return "", err
 	}
-	return s
+	if v.K == KindAgentset && v.Set != nil {
+		if v.Set.Kind == KindTurtle && v.Set.All {
+			return "turtles", nil
+		}
+		if v.Set.Breed != "" {
+			return v.Set.Breed, nil
+		}
+	}
+	if v.K == KindString && v.S != "" {
+		return v.S, nil
+	}
+	return "", fmt.Errorf("import-a:world: expected a breed, got %s", raw)
+}
+
+func applyTurtleImport(w *World, t *Turtle, header []string, col map[string]int, fields []string) error {
+	if v, ok, err := fieldLiteral(w, fields, col, "color"); err != nil {
+		return err
+	} else if ok {
+		if err := applyImportColor(&t.Color, &t.RGB, &t.HasRGB, v); err != nil {
+			return err
+		}
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "heading"); err != nil {
+		return err
+	} else if ok && v.K == KindNum {
+		t.Heading = v.N
+		w.normalizeHeading(t)
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "shape"); err != nil {
+		return err
+	} else if ok && v.K == KindString && v.S != "" {
+		t.Shape = v.S
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "label"); err != nil {
+		return err
+	} else if ok {
+		t.Label = v
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "hidden?"); err != nil {
+		return err
+	} else if ok && v.K == KindBool {
+		t.Hidden = v.B
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "size"); err != nil {
+		return err
+	} else if ok && v.K == KindNum && v.N > 0 {
+		t.Size = v.N
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "pen-size"); err != nil {
+		return err
+	} else if ok && v.K == KindNum {
+		t.PenSize = v.N
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "pen-mode"); err != nil {
+		return err
+	} else if ok && v.K == KindString {
+		switch strings.ToLower(v.S) {
+		case "up":
+			t.PenDown, t.PenErase = false, false
+		case "down":
+			t.PenDown, t.PenErase = true, false
+		case "erase":
+			t.PenDown, t.PenErase = false, true
+		}
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "label-color"); err != nil {
+		return err
+	} else if ok {
+		if t.Vars == nil {
+			t.Vars = map[string]Value{}
+		}
+		t.Vars["label-color"] = v
+	}
+	for _, name := range header {
+		switch name {
+		case "who", "color", "heading", "xcor", "ycor", "shape", "label", "label-color",
+			"breed", "hidden?", "size", "pen-size", "pen-mode":
+			continue
+		}
+		v, ok, err := fieldLiteral(w, fields, col, name)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if t.Vars == nil {
+			t.Vars = map[string]Value{}
+		}
+		t.Vars[name] = v
+	}
+	return nil
+}
+
+func applyPatchImport(w *World, p *Patch, header []string, col map[string]int, fields []string) error {
+	if v, ok, err := fieldLiteral(w, fields, col, "pcolor"); err != nil {
+		return err
+	} else if ok {
+		if err := applyImportColor(&p.PColor, &p.RGB, &p.HasRGB, v); err != nil {
+			return err
+		}
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "plabel"); err != nil {
+		return err
+	} else if ok {
+		p.Label = v
+	}
+	if v, ok, err := fieldLiteral(w, fields, col, "plabel-color"); err != nil {
+		return err
+	} else if ok {
+		if p.Vars == nil {
+			p.Vars = map[string]Value{}
+		}
+		p.Vars["plabel-color"] = v
+	}
+	for _, name := range header {
+		switch name {
+		case "pxcor", "pycor", "pcolor", "plabel", "plabel-color":
+			continue
+		}
+		v, ok, err := fieldLiteral(w, fields, col, name)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if p.Vars == nil {
+			p.Vars = map[string]Value{}
+		}
+		p.Vars[name] = v
+	}
+	return nil
+}
+
+func applyImportColor(n *float64, rgb *color.RGBA, has *bool, v Value) error {
+	switch v.K {
+	case KindNum:
+		*n = v.N
+		*has = false
+		return nil
+	case KindList:
+		c, _, err := ColorFromValue(v)
+		if err != nil {
+			return fmt.Errorf("import-a:world: %s", err.Error())
+		}
+		*rgb = c
+		*has = true
+		return nil
+	default:
+		return fmt.Errorf("import-a:world: expected a color, got %s", v.TypeName())
+	}
+}
+
+func fieldLiteral(w *World, fields []string, col map[string]int, name string) (Value, bool, error) {
+	raw := strings.TrimSpace(field(fields, col, name))
+	if raw == "" {
+		return Value{}, false, nil
+	}
+	v, err := readLogoLiteral(w, raw)
+	if err != nil {
+		return Value{}, false, err
+	}
+	return v, true, nil
 }
 
 func worldSections(text string) map[string][]string {
@@ -345,17 +491,226 @@ func parseCSV(line string) []string {
 	return out
 }
 
-func logoImportValue(s string) Value {
-	switch s {
-	case "true":
-		return Bool(true)
-	case "false":
-		return Bool(false)
-	case "nobody":
-		return Nobody()
+// readLogoLiteral parses one export-world cell after CSV decoding.
+// The text is a NetLogo literal: a string, number, boolean, list, nobody,
+// or an agent reference such as {turtle 3}. A blank cell is an empty string.
+func readLogoLiteral(w *World, s string) (Value, error) {
+	if strings.TrimSpace(s) == "" {
+		return Str(""), nil
 	}
-	if n, err := strconv.ParseFloat(s, 64); err == nil {
-		return Num(n)
+	r := &litReader{w: w, toks: Lex(s)}
+	v, err := r.value()
+	if err != nil {
+		return Value{}, fmt.Errorf("import-a:world: %w", err)
 	}
-	return Str(s)
+	if r.peek().Kind != TokEOF {
+		return Value{}, fmt.Errorf("import-a:world: extra text in %q", s)
+	}
+	return v, nil
+}
+
+func literalNumber(w *World, s string) (float64, bool) {
+	v, err := readLogoLiteral(w, s)
+	if err != nil || v.K != KindNum || math.IsNaN(v.N) || math.IsInf(v.N, 0) {
+		return 0, false
+	}
+	return v.N, true
+}
+
+func literalInt(w *World, s string) (int, bool) {
+	n, ok := literalNumber(w, s)
+	if !ok {
+		return 0, false
+	}
+	return int(math.Round(n)), true
+}
+
+type litReader struct {
+	w    *World
+	toks []Token
+	i    int
+}
+
+func (r *litReader) peek() Token {
+	if r.i >= len(r.toks) {
+		return Token{Kind: TokEOF}
+	}
+	return r.toks[r.i]
+}
+
+func (r *litReader) next() Token {
+	t := r.peek()
+	if t.Kind != TokEOF {
+		r.i++
+	}
+	return t
+}
+
+func (r *litReader) value() (Value, error) {
+	t := r.peek()
+	switch t.Kind {
+	case TokError:
+		return Value{}, fmt.Errorf("%s", t.Lit)
+	case TokNumber:
+		r.next()
+		return Num(t.Num), nil
+	case TokString:
+		r.next()
+		return Str(t.Lit), nil
+	case TokLBrack:
+		return r.list()
+	case TokLBrace:
+		return r.agentRef()
+	case TokIdent:
+		r.next()
+		switch t.Lit {
+		case "true":
+			return Bool(true), nil
+		case "false":
+			return Bool(false), nil
+		case "nobody":
+			return Nobody(), nil
+		case "pi":
+			return Num(math.Pi), nil
+		case "e":
+			return Num(math.E), nil
+		default:
+			if c, ok := colorNames[t.Lit]; ok {
+				return Num(c), nil
+			}
+			return Value{}, fmt.Errorf("expected a literal value, got %s", t.Text)
+		}
+	default:
+		return Value{}, fmt.Errorf("expected a literal value, got %s", t.String())
+	}
+}
+
+func (r *litReader) list() (Value, error) {
+	r.next()
+	var xs []Value
+	for {
+		t := r.peek()
+		if t.Kind == TokRBrack {
+			r.next()
+			if xs == nil {
+				xs = []Value{}
+			}
+			return List(xs...), nil
+		}
+		if t.Kind == TokEOF {
+			return Value{}, fmt.Errorf("expected ]")
+		}
+		v, err := r.value()
+		if err != nil {
+			return Value{}, err
+		}
+		xs = append(xs, v)
+	}
+}
+
+func (r *litReader) agentRef() (Value, error) {
+	r.next()
+	var words []string
+	var nums []float64
+	for {
+		t := r.peek()
+		switch t.Kind {
+		case TokRBrace:
+			r.next()
+			return r.resolveAgent(words, nums)
+		case TokEOF:
+			return Value{}, fmt.Errorf("expected }")
+		case TokIdent:
+			words = append(words, t.Lit)
+			r.next()
+		case TokNumber:
+			nums = append(nums, t.Num)
+			r.next()
+		default:
+			return Value{}, fmt.Errorf("expected an agent reference")
+		}
+	}
+}
+
+func (r *litReader) resolveAgent(words []string, nums []float64) (Value, error) {
+	if len(words) == 0 {
+		return Value{}, fmt.Errorf("expected an agent reference")
+	}
+	w := r.w
+	switch words[0] {
+	case "turtle":
+		if len(words) != 1 || len(nums) != 1 {
+			return Value{}, fmt.Errorf("expected {turtle WHO}")
+		}
+		t := w.Turtle(int(math.Round(nums[0])))
+		if t == nil {
+			return Nobody(), nil
+		}
+		return AgentVal(t), nil
+	case "patch":
+		if len(words) != 1 || len(nums) != 2 {
+			return Value{}, fmt.Errorf("expected {patch PXCOR PYCOR}")
+		}
+		p := w.GetPatch(int(math.Round(nums[0])), int(math.Round(nums[1])))
+		if p == nil {
+			return Nobody(), nil
+		}
+		return AgentVal(p), nil
+	case "link":
+		if len(words) != 1 || len(nums) != 2 {
+			return Value{}, fmt.Errorf("expected {link END1 END2}")
+		}
+		a := w.Turtle(int(math.Round(nums[0])))
+		b := w.Turtle(int(math.Round(nums[1])))
+		if a == nil || b == nil {
+			return Nobody(), nil
+		}
+		if l := w.findLink(a, b, true); l != nil {
+			return AgentVal(l), nil
+		}
+		if l := w.findLink(a, b, false); l != nil {
+			return AgentVal(l), nil
+		}
+		return Nobody(), nil
+	case "breed":
+		if len(words) != 2 || len(nums) != 0 {
+			return Value{}, fmt.Errorf("expected {breed NAME}")
+		}
+		return breedAgentset(w, words[1])
+	case "all-turtles":
+		if len(words) != 1 || len(nums) != 0 {
+			return Value{}, fmt.Errorf("expected {all-turtles}")
+		}
+		return SetVal(w.Turtles()), nil
+	case "all-patches":
+		if len(words) != 1 || len(nums) != 0 {
+			return Value{}, fmt.Errorf("expected {all-patches}")
+		}
+		return SetVal(w.Patches()), nil
+	case "all-links":
+		if len(words) != 1 || len(nums) != 0 {
+			return Value{}, fmt.Errorf("expected {all-links}")
+		}
+		return SetVal(w.Links()), nil
+	default:
+		return Value{}, fmt.Errorf("unknown agent reference {%s}", strings.Join(words, " "))
+	}
+}
+
+func breedAgentset(w *World, name string) (Value, error) {
+	switch name {
+	case "turtles":
+		return SetVal(w.Turtles()), nil
+	case "patches":
+		return SetVal(w.Patches()), nil
+	case "links":
+		return SetVal(w.Links()), nil
+	}
+	if _, ok := w.Breed(name); ok {
+		return SetVal(w.TurtlesOfBreed(name)), nil
+	}
+	if _, ok := w.LinkBreed(name); ok {
+		return SetVal(&AgentSet{Kind: KindLink, Breed: name, Named: true}), nil
+	}
+	return Value{}, fmt.Errorf("unknown breed %s", name)
 }
