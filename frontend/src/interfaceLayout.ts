@@ -49,6 +49,14 @@ export function layoutPaneWidth(slotWidth: number, viewportWidth: number) {
   return Math.min(slot, viewport)
 }
 
+// layoutToggleChoice is the button that should look selected. A model
+// with no usable positions is shown as a column even when NetLogo is
+// the stored choice, and the toggle follows that.
+export function layoutToggleChoice(choice: LayoutChoice, forcedColumn: boolean): LayoutChoice {
+  if (forcedColumn) return 'column'
+  return choice
+}
+
 export function resolveLayout(
   choice: LayoutChoice,
   paneWidth: number,

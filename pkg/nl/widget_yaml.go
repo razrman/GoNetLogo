@@ -1223,6 +1223,7 @@ func writeXMLWidgets(section string, view ViewSpec, widgets []Widget, from []int
 	if err != nil {
 		return "", err
 	}
+	viewStart, viewEnd, hasView := viewElementSpan(section)
 	matches := xmlWidgetTag.FindAllStringIndex(section, -1)
 	spans := make([][2]int, len(matches))
 	for i, match := range matches {
@@ -1251,8 +1252,35 @@ func writeXMLWidgets(section string, view ViewSpec, widgets []Widget, from []int
 		b.WriteString(section[idx:])
 		return b.String(), nil
 	}
-	b.WriteString(section[:spans[0][0]])
+	first := spans[0][0]
+	last := spans[len(spans)-1][1]
+	// A view that is not the first widget sits inside the span this
+	// rewrite replaces. Keep that element, or the next geometry edit
+	// reports that the model has no view.
+	viewInMiddle := hasView && viewStart >= first && viewStart < last
+	insertAt := len(widgets)
+	if viewInMiddle {
+		insertAt = 0
+		for _, sp := range spans {
+			if sp[0] < viewStart {
+				insertAt++
+			}
+		}
+	}
+	b.WriteString(section[:first])
+	wroteView := false
+	writeView := func() {
+		if !viewInMiddle || wroteView {
+			return
+		}
+		b.WriteString(section[viewStart:viewEnd])
+		b.WriteByte('\n')
+		wroteView = true
+	}
 	for i, w := range widgets {
+		if i == insertAt {
+			writeView()
+		}
 		if i > 0 {
 			b.WriteByte('\n')
 		}
@@ -1266,21 +1294,44 @@ func writeXMLWidgets(section string, view ViewSpec, widgets []Widget, from []int
 		}
 		b.WriteString(freshXMLWidget(w))
 	}
-	b.WriteString(section[spans[len(spans)-1][1]:])
+	if insertAt >= len(widgets) {
+		writeView()
+	}
+	b.WriteString(section[last:])
 	return b.String(), nil
 }
 
+func viewElementSpan(section string) (start, end int, ok bool) {
+	loc := viewOpenTag.FindStringIndex(section)
+	if loc == nil {
+		return 0, 0, false
+	}
+	name := "view"
+	if strings.Contains(strings.ToLower(section[loc[0]:loc[1]]), "view3d") {
+		name = "view3d"
+	}
+	end = xmlNamedElementEnd(section, loc[0], name)
+	if end < 0 {
+		return 0, 0, false
+	}
+	return loc[0], end, true
+}
+
 func xmlElementEnd(section string, tagStart int) int {
+	name := ""
+	if m := xmlWidgetTag.FindStringSubmatch(section[tagStart:]); len(m) > 1 {
+		name = m[1]
+	}
+	return xmlNamedElementEnd(section, tagStart, name)
+}
+
+func xmlNamedElementEnd(section string, tagStart int, name string) int {
 	tagEnd := xmlTagEnd(section, tagStart)
-	if tagEnd < 0 {
+	if tagEnd < 0 || name == "" {
 		return -1
 	}
 	if strings.HasSuffix(section[tagStart:tagEnd], "/>") {
 		return tagEnd
-	}
-	name := ""
-	if m := xmlWidgetTag.FindStringSubmatch(section[tagStart:]); len(m) > 1 {
-		name = m[1]
 	}
 	rel := strings.Index(strings.ToLower(section[tagEnd:]), "</"+strings.ToLower(name)+">")
 	if rel < 0 {
