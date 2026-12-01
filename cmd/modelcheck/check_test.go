@@ -148,10 +148,10 @@ func TestExtensionColon(t *testing.T) {
 	if Signature(res) != "extension table" {
 		t.Fatalf("signature %q snippet %q err %q", Signature(res), res.Snippet, res.Error)
 	}
-	src = "extensions [ import-a ]\nto setup\n  import-a:pcolors \"x\"\nend\n"
+	src = "extensions [ gis ]\nto setup\nend\n"
 	res = Check(writeModel(t, "impa.nlogo", src), Options{SkipRun: true})
-	if Signature(res) != "extension import-a" {
-		t.Fatalf("signature %q snippet %q", Signature(res), res.Snippet)
+	if Signature(res) != "extension gis" {
+		t.Fatalf("signature %q snippet %q err %q", Signature(res), res.Snippet, res.Error)
 	}
 }
 

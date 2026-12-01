@@ -74,6 +74,11 @@ type Context interface {
 	SetPatchColor(px, py, r, g, b int, netLogo bool)
 	BlitDrawing(w, h int, rgba []byte, x, y int) error
 	RenderView() (w, h int, rgba []byte, err error)
+	PatchSize() float64
+
+	Resource(name string) (string, bool)
+	ResourceNames() []string
+	ImportWorld(text string) error
 
 	EmitSound(kind string, instrument, note, velocity, drum int, duration, delay float64)
 }

@@ -383,7 +383,15 @@ func (vm *VM) primCmd(name string, args []Value, pos Pos) error {
 		return vm.fileShow(args[0])
 	case "file-write":
 		return vm.fileWrite(args[0])
-	case "import-world", "export-world", "import-pcolors", "import-pcolors-rgb":
+	case "import-world":
+		return vm.importWorldFile(args[0])
+	case "import-pcolors":
+		return vm.importImageFile(args[0], true, false)
+	case "import-pcolors-rgb":
+		return vm.importImageFile(args[0], false, false)
+	case "import-drawing":
+		return vm.importImageFile(args[0], false, true)
+	case "export-world":
 		return fmt.Errorf("%s is not supported yet", name)
 	case "tie":
 		l, ok := vm.self.(*Link)

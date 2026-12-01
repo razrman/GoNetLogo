@@ -6,6 +6,7 @@ package bitmap
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/gif"
@@ -32,6 +33,7 @@ func init() {
 			{Name: "copy-to-pcolors", Argc: 2, Kind: ext.Command, Run: copyPcolors},
 			{Name: "copy-to-drawing", Argc: 3, Kind: ext.Command, Run: copyDrawing},
 			{Name: "from-view", Kind: ext.Reporter, Run: fromView},
+			{Name: "from-base64", Argc: 1, Kind: ext.Reporter, Run: fromBase64},
 		},
 	})
 }
@@ -366,6 +368,29 @@ func copyDrawing(ctx ext.Context, args []any) (any, error) {
 		return nil, err
 	}
 	return nil, nil
+}
+
+func fromBase64(ctx ext.Context, args []any) (any, error) {
+	s, ok := ctx.AsString(args[0])
+	if !ok {
+		return nil, fmt.Errorf("bitmap:from-base64 expected a string, got %s", ctx.TypeName(args[0]))
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\n', '\r', '\t':
+			return -1
+		default:
+			return r
+		}
+	}, s))
+	if err != nil {
+		return nil, fmt.Errorf("bitmap:from-base64: the data is not base64")
+	}
+	im, err := Decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("bitmap:from-base64: %s", err.Error())
+	}
+	return ctx.Wrap("bitmap", im), nil
 }
 
 func fromView(ctx ext.Context, _ []any) (any, error) {

@@ -395,6 +395,7 @@ var commands = map[string]primSpec{
 	"export-world":              {argc: 1},
 	"import-pcolors":            {argc: 1},
 	"import-pcolors-rgb":        {argc: 1},
+	"import-drawing":            {argc: 1},
 	"file-print":                {argc: 1},
 	"file-type":                 {argc: 1},
 	"file-show":                 {argc: 1},
