@@ -89,10 +89,12 @@ to-report growth-rate [ f ]
   report p * log (1 + f) 10 + (1 - p) * log (1 - f) 10
 end
 
-;; new bankroll after betting fraction f of bank; broke bankrolls stop betting
+;; new bankroll after betting fraction f of bank; broke bankrolls stop betting.
+;; The dollars won or lost are rounded up to a whole dollar. The fraction
+;; itself is left alone.
 to-report settle [ bank f won? ]
   if bank < 0.01 [ report bank ]
-  let wager f * bank
+  let wager ceiling (f * bank)
   report ifelse-value won? [ bank + wager ] [ bank - wager ]
 end
 
@@ -172,10 +174,10 @@ end
     <monitor x="10" precision="0" y="420" height="60" fontSize="11" width="280" display="last flip">last-result</monitor>
     <note x="10" y="490" backgroundDark="0" fontSize="11" width="280" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Each flip, every strategy bets a fraction of its bankroll on the favored side at even money. Kelly bets f* = 2p - 1, half Kelly f*/2, double Kelly 2f*, fixed uses the fixed-fraction slider.</note>
     <view x="300" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="-10" height="340" showTickCounter="true" patchSize="16.0" fontSize="14" wrappingAllowedY="false" width="340" tickCounterLabel="flips" maxPycor="10" updateMode="1" maxPxcor="10" minPxcor="-10"></view>
-    <monitor x="300" precision="2" y="360" height="60" fontSize="11" width="82" display="Kelly $">kelly-bank</monitor>
-    <monitor x="385" precision="2" y="360" height="60" fontSize="11" width="82" display="half Kelly $">half-bank</monitor>
-    <monitor x="470" precision="2" y="360" height="60" fontSize="11" width="82" display="double Kelly $">double-bank</monitor>
-    <monitor x="555" precision="2" y="360" height="60" fontSize="11" width="85" display="fixed $">fixed-bank</monitor>
+    <monitor x="300" precision="0" y="360" height="60" fontSize="11" width="82" display="Kelly $">kelly-bank</monitor>
+    <monitor x="385" precision="0" y="360" height="60" fontSize="11" width="82" display="half Kelly $">half-bank</monitor>
+    <monitor x="470" precision="0" y="360" height="60" fontSize="11" width="82" display="double Kelly $">double-bank</monitor>
+    <monitor x="555" precision="0" y="360" height="60" fontSize="11" width="85" display="fixed $">fixed-bank</monitor>
     <monitor x="300" precision="4" y="425" height="60" fontSize="11" width="82" display="Kelly g/flip">growth-rate kelly-fraction</monitor>
     <monitor x="385" precision="4" y="425" height="60" fontSize="11" width="82" display="half g/flip">growth-rate (kelly-fraction / 2)</monitor>
     <monitor x="470" precision="4" y="425" height="60" fontSize="11" width="82" display="double g/flip">growth-rate (min (list 1 (2 * kelly-fraction)))</monitor>
