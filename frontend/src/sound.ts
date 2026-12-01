@@ -1,5 +1,21 @@
 // Sound events from the sound extension. The server names the note; this
-// file plays it with WebAudio. App.tsx only calls playFrameSounds.
+// file plays it with WebAudio. A recorded General MIDI sample is used when
+// that instrument has loaded; until then the oscillator synth plays, and a
+// held note switches to the sample when the file arrives. App.tsx only calls
+// playFrameSounds.
+
+import {
+  createSampleOutput,
+  drumKitSampleURL,
+  fetchSoundfont,
+  instrumentSampleURL,
+  parseSoundfont,
+  playbackRate,
+  regionFor,
+  SoundfontCache,
+  type SampleBank,
+  type SampleRegion,
+} from './soundfont.ts'
 
 export type SoundEvent = {
   kind: string
@@ -203,7 +219,7 @@ export function waveFor(program: number): OscillatorType {
   return 'sawtooth'
 }
 
-function webAudioOutput(): SoundOutput {
+function oscillatorOutput(): SoundOutput {
   return {
     startNote(instrument, note, velocity) {
       const ctx = sharedAudio()
@@ -261,4 +277,123 @@ function webAudioOutput(): SoundOutput {
       src.start()
     },
   }
+}
+
+// fonts outlives the AudioContext. silenceSounds closes the context so a new
+// model starts quiet, and the decoded samples stay warm for the next note.
+let fonts: SoundfontCache | null = null
+
+function fontCache(): SoundfontCache {
+  if (!fonts) fonts = new SoundfontCache(fetchSoundfont)
+  return fonts
+}
+
+function copyAudio(bytes: Uint8Array): ArrayBuffer {
+  const copy = new ArrayBuffer(bytes.byteLength)
+  new Uint8Array(copy).set(bytes)
+  return copy
+}
+
+function decodeAudio(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+  return new Promise((resolve, reject) => {
+    const pending = ctx.decodeAudioData(data, resolve, reject)
+    if (pending && typeof pending.then === 'function') pending.then(resolve, reject)
+  })
+}
+
+async function decodeBank(bytes: Uint8Array): Promise<SampleBank | null> {
+  const parsed = parseSoundfont(bytes)
+  if (!parsed) return null
+  if (parsed.regions.length === 0) return parsed
+  const ctx = sharedAudio()
+  if (!ctx || ctx.state === 'closed') throw new Error('audio closed')
+  const regions: SampleRegion[] = []
+  for (const region of parsed.regions) {
+    const buffer = await decodeAudio(ctx, copyAudio(region.audio))
+    regions.push({ ...region, audio: new Uint8Array(), buffer })
+  }
+  return { kind: parsed.kind, regions }
+}
+
+function browserLibrary() {
+  const cache = fontCache()
+  return {
+    readyInstrument(program: number) {
+      const url = instrumentSampleURL(program)
+      return url ? cache.ready(url) : null
+    },
+    loadInstrument(program: number) {
+      const url = instrumentSampleURL(program)
+      if (!url) return Promise.resolve(null)
+      return cache.load(url, decodeBank)
+    },
+    readyDrums() {
+      return cache.ready(drumKitSampleURL())
+    },
+    loadDrums() {
+      return cache.load(drumKitSampleURL(), decodeBank)
+    },
+  }
+}
+
+function playBuffer(ctx: AudioContext, region: SampleRegion, note: number, velocity: number, drum: boolean): () => void {
+  const buffer = region.buffer
+  if (!buffer) return () => {}
+  const src = ctx.createBufferSource()
+  const gain = ctx.createGain()
+  src.buffer = buffer
+  const rate = drum ? 1 : Math.min(16, Math.max(0.05, playbackRate(region, note)))
+  src.playbackRate.value = rate
+  if (!drum && region.loopStart != null && region.loopEnd != null && region.loopEnd > region.loopStart) {
+    const end = Math.min(region.loopEnd * buffer.duration, Math.max(0, buffer.duration - 0.001))
+    const start = Math.min(region.loopStart * buffer.duration, end)
+    if (end - start > 0.01) {
+      src.loop = true
+      src.loopStart = start
+      src.loopEnd = end
+    }
+  }
+  const level = (drum ? 0.3 : 0.22) * region.gain * Math.max(0, Math.min(1, velocity / 127))
+  gain.gain.setValueAtTime(level, ctx.currentTime)
+  src.connect(gain)
+  gain.connect(ctx.destination)
+  src.start()
+  if (drum) return () => {}
+  let stopped = false
+  return () => {
+    if (stopped) return
+    stopped = true
+    const t = ctx.currentTime
+    gain.gain.cancelScheduledValues(t)
+    gain.gain.setValueAtTime(gain.gain.value, t)
+    gain.gain.linearRampToValueAtTime(0, t + 0.03)
+    try {
+      src.stop(t + 0.04)
+    } catch {
+      // The source already ended.
+    }
+  }
+}
+
+function startSampleNote(bank: SampleBank, note: number, velocity: number): () => void {
+  const region = regionFor(bank.regions, note)
+  const ctx = sharedAudio()
+  if (!region?.buffer || !ctx) return () => {}
+  return playBuffer(ctx, region, note, velocity, false)
+}
+
+function playDrumSample(bank: SampleBank, drum: number, velocity: number): void {
+  const region = regionFor(bank.regions, drum)
+  const ctx = sharedAudio()
+  if (!region?.buffer || !ctx) return
+  playBuffer(ctx, region, drum, velocity, true)
+}
+
+function webAudioOutput(): SoundOutput {
+  return createSampleOutput({
+    synth: oscillatorOutput(),
+    library: browserLibrary(),
+    startSample: startSampleNote,
+    playDrumSample,
+  })
 }
