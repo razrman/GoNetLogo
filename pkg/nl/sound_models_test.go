@@ -49,12 +49,17 @@ func TestSoundAndTableModels(t *testing.T) {
 				if len(kinds) == 0 {
 					t.Fatal("sound? played nothing")
 				}
-				for _, name := range []string{"kelly-bank", "half-bank", "double-bank", "fixed-bank"} {
+				for _, name := range []string{"kelly-bank", "half-bank", "double-bank", "fixed-bank", "dollars-won", "dollars-lost", "win-count", "loss-count"} {
 					out, err := vm.ExecuteLine(name)
 					out = strings.TrimSpace(out)
 					if err != nil || out == "" || strings.Contains(out, ".") {
-						t.Fatalf("%s should be a whole dollar, got %q (%v)", name, out, err)
+						t.Fatalf("%s should be a whole number, got %q (%v)", name, out, err)
 					}
+				}
+				wins, err := vm.ExecuteLine("win-count + loss-count")
+				ticks, err2 := vm.ExecuteLine("ticks")
+				if err != nil || err2 != nil || strings.TrimSpace(wins) != strings.TrimSpace(ticks) {
+					t.Fatalf("wins+losses %q ticks %q (%v %v)", wins, ticks, err, err2)
 				}
 			}
 			if m.name == "Bitmap Example" {

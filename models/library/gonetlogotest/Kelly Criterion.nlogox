@@ -16,6 +16,10 @@ globals [
   fixed-bank        ;; bankroll betting the fixed-fraction slider
   heads-count
   tails-count
+  win-count
+  loss-count
+  dollars-won       ;; whole dollars won by all four strategies
+  dollars-lost      ;; whole dollars lost by all four strategies
   last-result       ;; text describing the last flip
   showing-heads?    ;; which face the coin currently shows
 ]
@@ -40,8 +44,13 @@ to setup
   set fixed-bank start-bank
   set heads-count 0
   set tails-count 0
+  set win-count 0
+  set loss-count 0
+  set dollars-won 0
+  set dollars-lost 0
   set last-result "press go"
   show-face true
+  show-score
   ask patch 9 -9 [ set plabel-color white set plabel "" ]
   reset-ticks
 end
@@ -50,10 +59,10 @@ to go
   if ticks >= rounds [ stop ]
   if all-broke? [ stop ]
   let heads? (random-float 1 < p-heads)
-  if animate? [ animate-flip heads? ]
   show-face heads?
   ifelse heads? [ set heads-count heads-count + 1 ] [ set tails-count tails-count + 1 ]
   let won? (heads? = bet-on-heads?)
+  ifelse won? [ set win-count win-count + 1 ] [ set loss-count loss-count + 1 ]
   if sound? [ play-flip-sound won? ]
   set kelly-bank settle kelly-bank kelly-fraction won?
   set half-bank settle half-bank (kelly-fraction / 2) won?
@@ -61,7 +70,8 @@ to go
   set fixed-bank settle fixed-bank fixed-fraction won?
   set last-result (word (ifelse-value heads? [ "HEADS" ] [ "TAILS" ])
                         (ifelse-value won? [ " - bet won" ] [ " - bet lost" ]))
-  ask patch 9 -9 [ set plabel last-result ]
+  ask patch 9 -9 [ set plabel-color white set plabel last-result ]
+  show-score
   tick
 end
 
@@ -95,6 +105,9 @@ end
 to-report settle [ bank f won? ]
   if bank < 0.01 [ report bank ]
   let wager ceiling (f * bank)
+  ifelse won?
+    [ set dollars-won dollars-won + wager ]
+    [ set dollars-lost dollars-lost + wager ]
   report ifelse-value won? [ bank + wager ] [ bank - wager ]
 end
 
@@ -107,11 +120,11 @@ to-report log-bank [ bank ]
   report log (max (list 0.01 bank)) 10
 end
 
-;; A win is a short bright bell. A loss is a low thud plus a noise burst,
+;; A win is a soft high bell. A loss is a low thud plus a noise burst,
 ;; which is the splat this player's drums can make.
 to play-flip-sound [ won? ]
   ifelse won?
-    [ sound:play-note "Glockenspiel" 84 90 0.3 ]
+    [ sound:play-note "Glockenspiel" 96 50 0.2 ]
     [ sound:play-drum "Acoustic Bass Drum" 120
       sound:play-drum "Crash Cymbal 1" 80 ]
 end
@@ -133,27 +146,18 @@ to show-face [ heads? ]
   ]
 end
 
-;; spin the coin: it narrows to its edge, flips face, widens again, and
-;; bobs up and down; 12 frames of 0.02 s keep each flip under 0.3 s
-to animate-flip [ heads? ]
-  let frames [ "coin-side" "coin-edge" "coin-side" "coin" ]
-  let face-heads? showing-heads?
-  ask letters [ hide-turtle ]
-  let i 0
-  repeat 12 [
-    let s item (i mod 4) frames
-    ;; the last edge-on frame turns the coin to the side it will land on
-    if s = "coin-edge" [
-      ifelse i = 9 [ set face-heads? heads? ] [ set face-heads? not face-heads? ]
-    ]
-    ask coins [
-      set shape s
-      set color ifelse-value face-heads? [ yellow ] [ sky ]
-      set ycor 1 + 2 * sin (180 * (i + 1) / 13)
-    ]
-    display
-    wait 0.02
-    set i i + 1
+to show-score
+  ask patch -9 8 [
+    set plabel-color white
+    set plabel (word win-count " wins")
+  ]
+  ask patch 9 8 [
+    set plabel-color white
+    set plabel (word loss-count " losses")
+  ]
+  ask patch 0 -8 [
+    set plabel-color white
+    set plabel (word "+$" dollars-won "  -$" dollars-lost)
   ]
 end
 ]]></code>
@@ -165,14 +169,17 @@ end
     <input x="10" multiline="false" y="115" height="60" variable="initial-bankroll" type="number" width="280">100.0</input>
     <slider x="10" step="0.01" y="180" max="1" width="280" display="fixed-fraction" height="50" min="0" direction="Horizontal" default="0.5" variable="fixed-fraction"></slider>
     <slider x="10" step="10" y="235" max="5000" width="280" display="rounds" height="50" min="10" direction="Horizontal" default="500.0" variable="rounds"></slider>
-    <switch x="10" y="295" height="40" on="true" variable="animate?" width="130" display="animate?"></switch>
-    <switch x="10" y="575" height="40" on="true" variable="sound?" width="130" display="sound?"></switch>
+    <switch x="10" y="295" height="40" on="true" variable="sound?" width="130" display="sound?"></switch>
     <monitor x="150" precision="2" y="290" height="60" fontSize="11" width="140" display="Kelly fraction f* = 2p-1">kelly-fraction</monitor>
     <monitor x="10" precision="0" y="355" height="60" fontSize="11" width="90" display="heads">heads-count</monitor>
     <monitor x="105" precision="0" y="355" height="60" fontSize="11" width="90" display="tails">tails-count</monitor>
     <monitor x="200" precision="0" y="355" height="60" fontSize="11" width="90" display="flips">ticks</monitor>
     <monitor x="10" precision="0" y="420" height="60" fontSize="11" width="280" display="last flip">last-result</monitor>
     <note x="10" y="490" backgroundDark="0" fontSize="11" width="280" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Each flip, every strategy bets a fraction of its bankroll on the favored side at even money. Kelly bets f* = 2p - 1, half Kelly f*/2, double Kelly 2f*, fixed uses the fixed-fraction slider.</note>
+    <monitor x="10" precision="0" y="575" height="50" fontSize="11" width="70" display="wins">win-count</monitor>
+    <monitor x="85" precision="0" y="575" height="50" fontSize="11" width="70" display="losses">loss-count</monitor>
+    <monitor x="160" precision="0" y="575" height="50" fontSize="11" width="70" display="won $">dollars-won</monitor>
+    <monitor x="235" precision="0" y="575" height="50" fontSize="11" width="70" display="lost $">dollars-lost</monitor>
     <view x="300" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="-10" height="340" showTickCounter="true" patchSize="16.0" fontSize="14" wrappingAllowedY="false" width="340" tickCounterLabel="flips" maxPycor="10" updateMode="1" maxPxcor="10" minPxcor="-10"></view>
     <monitor x="300" precision="0" y="360" height="60" fontSize="11" width="82" display="Kelly $">kelly-bank</monitor>
     <monitor x="385" precision="0" y="360" height="60" fontSize="11" width="82" display="half Kelly $">half-bank</monitor>
@@ -264,9 +271,9 @@ The arithmetic mean of an over-bettor's bankroll can still look huge (a few luck
 1. Set `p-heads` (default 0.60) and `initial-bankroll` (default $100).
 2. Optionally set `fixed-fraction` to compare your own bet size, and `rounds` for how many flips to run.
 3. Press **setup**, then **go** to flip continuously or **flip once** for a single round.
-4. Turn `animate?` off to run thousands of flips quickly. `sound?` plays a bell on a winning flip and a splat on a losing one; turn it off for a long silent run.
+4. `sound?` plays a soft high bell on a winning flip and a splat on a losing one. Turn it off for a silent run.
 
-The view shows the coin spinning and landing: **gold with an H** for heads, **blue with a T** for tails. Monitors show each bankroll, the Kelly fraction, the expected log growth rates, and the head and tail counts.
+The view shows the coin landing, without a spin: **gold with an H** for heads, **blue with a T** for tails. Labels on the view and the monitors show wins, losses, and the whole dollars won and lost. Monitors also show each bankroll, the Kelly fraction, the expected log growth rates, and the head and tail counts.
 
 The **Bankroll** plot shows dollars; the **log10 Bankroll** plot shows the same data on a log scale, where steady exponential growth is a straight line whose slope is the growth rate. Bankrolls that fall below $0.01 are treated as ruined and stop betting.
 
