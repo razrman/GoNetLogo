@@ -405,7 +405,7 @@ func newSession() *Session {
 		created:     time.Now().UTC(),
 		running:     -1,
 		pendingOnce: nil,
-		speed:       40,
+		speed:       50,
 		frameRate:   nl.DefaultFrameRate,
 		buttons:     map[int][]nl.Stmt{},
 		listeners:   map[int]chan struct{}{},
@@ -573,9 +573,23 @@ func (s *Session) loop() {
 		case <-s.stop:
 			return
 		case <-step.C:
+			// On-ticks models pace the speed slider by ticks, not by go
+			// calls, so a go that is waiting on every does not burn a slot.
+			if s.paceByTicks() {
+				s.paceTicks()
+				continue
+			}
 			s.runStepSlot()
 		}
 	}
+}
+
+// paceByTicks reports whether the running model updates on ticks and is
+// below warp. Continuous models, and speed 100, keep the per-go slot.
+func (s *Session) paceByTicks() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && s.running >= 0 && s.speed < 100 && s.vm != nil && s.vm.UpdatesOnTicks
 }
 
 func (s *Session) publishLoop() {
@@ -683,8 +697,187 @@ func (s *Session) runStepSlot() {
 	}
 }
 
+// paceTicks runs an on-ticks model until it stops, the speed slider hits
+// warp, or the view is no longer tick-based. A go that does not advance
+// ticks does not consume a speed step: go is called again after a short
+// pause. A go that does tick waits out the speed-slider interval, minus
+// any time the model already spent waiting (an every block).
+func (s *Session) paceTicks() {
+	var prev time.Time
+	for {
+		if !s.paceByTicks() {
+			return
+		}
+		s.mu.Lock()
+		speed := s.speed
+		s.mu.Unlock()
+		polled, advanced, stopped := s.runUntilTick()
+		if stopped || !advanced {
+			return
+		}
+		now := time.Now()
+		wait := tickInterval(speed)
+		if polled && !prev.IsZero() {
+			since := now.Sub(prev)
+			if since >= wait {
+				wait = 0
+			} else {
+				wait -= since
+			}
+		}
+		prev = now
+		if !s.waitTicks(wait) {
+			return
+		}
+	}
+}
+
+// waitTicks pauses between ticks without freezing once-buttons. The old
+// slot runner ran one queued button every 30ms even when that slot did
+// not call go. Stop closes s.stop and is noticed at the next slice.
+func (s *Session) waitTicks(d time.Duration) bool {
+	if d <= 0 {
+		return waitOrStop(s.stop, 0)
+	}
+	deadline := time.Now().Add(d)
+	for {
+		if !s.drainOneOnce() {
+			return false
+		}
+		remain := time.Until(deadline)
+		if remain <= 0 {
+			return true
+		}
+		slice := stepSlot
+		if remain < slice {
+			slice = remain
+		}
+		if !waitOrStop(s.stop, slice) {
+			return false
+		}
+	}
+}
+
+// drainOneOnce runs one queued once-button. False means the run was stopped.
+func (s *Session) drainOneOnce() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.cancelRun {
+		return false
+	}
+	if !s.busy {
+		s.runPendingOnceLocked()
+	}
+	return !s.closed && !s.cancelRun
+}
+
+// runUntilTick calls go until ticks advance or the run stops.
+// polled is true when at least one call returned without a tick.
+func (s *Session) runUntilTick() (polled, advanced, stopped bool) {
+	for {
+		s.mu.Lock()
+		if !s.busy {
+			s.runPendingOnceLocked()
+		}
+		if s.closed || s.model == nil || s.running < 0 || s.running >= len(s.model.Widgets) || s.cancelRun {
+			s.syncClockLocked(time.Now())
+			s.mu.Unlock()
+			return polled, false, true
+		}
+		before, beforeOK := tickCountLocked(s)
+		_, err := s.runIndexLocked(s.running)
+		after, afterOK := tickCountLocked(s)
+		if errors.Is(err, errModelBusy) {
+			s.mu.Unlock()
+			return polled, false, true
+		}
+		halted := s.running < 0
+		now := time.Now()
+		step := ticksAdvanced(before, beforeOK, after, afterOK)
+		if err == nil && step {
+			s.pub.Produce(1)
+		}
+		s.syncClockLocked(now)
+		s.publishDueLocked(now)
+		s.mu.Unlock()
+		if err != nil || halted {
+			return polled, step, true
+		}
+		if step {
+			return polled, true, false
+		}
+		polled = true
+		if !waitOrStop(s.stop, time.Millisecond) {
+			return polled, false, true
+		}
+	}
+}
+
+func tickCountLocked(s *Session) (float64, bool) {
+	if s.vm == nil || s.vm.World == nil {
+		return 0, false
+	}
+	n, err := s.vm.World.Ticks()
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func ticksAdvanced(before float64, beforeOK bool, after float64, afterOK bool) bool {
+	if !afterOK {
+		return false
+	}
+	if !beforeOK {
+		return after > 0
+	}
+	return after > before
+}
+
+// tickInterval is the speed-slider gap between ticks. It matches stepsFor:
+// speed 50 is one tick per 30ms slot, slower speeds skip slots, faster
+// speeds fit several ticks into a slot.
+func tickInterval(speed float64) time.Duration {
+	if speed >= 100 {
+		return 0
+	}
+	if speed >= 50 {
+		n := 1 + int((speed-50)/10)
+		if n < 1 {
+			n = 1
+		}
+		return stepSlot / time.Duration(n)
+	}
+	gap := 1 + int((50-speed)/5)
+	if gap < 1 {
+		gap = 1
+	}
+	return stepSlot * time.Duration(gap)
+}
+
+func waitOrStop(stop <-chan struct{}, d time.Duration) bool {
+	if d <= 0 {
+		select {
+		case <-stop:
+			return false
+		default:
+			return true
+		}
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-stop:
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
 // frameTickLocked runs the speed-slider steps for one 30ms slot.
 // It does not publish. Caller holds s.mu for the whole slot.
+// On-ticks models count a step only when ticks advance, and stop at the
+// slot deadline so a go that never ticks cannot spin while the lock is held.
 func (s *Session) frameTickLocked() {
 	if !s.busy {
 		s.runPendingOnceLocked()
@@ -695,21 +888,34 @@ func (s *Session) frameTickLocked() {
 	s.frame++
 	n := stepsFor(s.speed, s.frame)
 	warp := s.speed >= 100
+	tickBased := s.vm != nil && s.vm.UpdatesOnTicks && !warp
 	var deadline time.Time
-	if warp {
+	if warp || tickBased {
 		deadline = time.Now().Add(stepSlot)
 	}
 	done := 0
-	for i := 0; warp || i < n; i++ {
-		if warp && i > 0 && !time.Now().Before(deadline) {
+	for i := 0; ; i++ {
+		if warp {
+			if i > 0 && !time.Now().Before(deadline) {
+				break
+			}
+		} else if tickBased {
+			if done >= n || (i > 0 && !time.Now().Before(deadline)) {
+				break
+			}
+		} else if i >= n {
 			break
 		}
+		before, beforeOK := tickCountLocked(s)
 		_, err := s.runIndexLocked(s.running)
+		after, afterOK := tickCountLocked(s)
 		stopped := s.running < 0
 		if err != nil {
 			break
 		}
-		done++
+		if !tickBased || ticksAdvanced(before, beforeOK, after, afterOK) {
+			done++
+		}
 		if stopped {
 			break
 		}

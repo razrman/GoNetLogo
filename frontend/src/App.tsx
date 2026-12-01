@@ -328,7 +328,7 @@ export function App() {
         }
         adopt(looked.data.session)
         if (ensured.createdId === pick.id) {
-          await speedMut({ id: pick.id, speed: 30 })
+          await speedMut({ id: pick.id, speed: 50 })
           await autoSetup(pick.id, looked.data.session.procedures)
           const go = await goMut({ id: pick.id })
           if (go.error && !reportDisconnect(go.error.message)) setBanner(go.error.message)
@@ -382,7 +382,7 @@ export function App() {
       }
       const info = created.data.createSession
       adopt(info)
-      await speedMut({ id: info.id, speed: 30 })
+      await speedMut({ id: info.id, speed: 50 })
       await autoSetup(info.id, info.procedures)
       const go = await goMut({ id: info.id })
       if (go.error && !reportDisconnect(go.error.message)) setBanner(go.error.message)
@@ -906,7 +906,7 @@ export function App() {
     writeStoredSession(info.id)
     setBanner(null)
     setCommandError(null)
-    await speedMut({ id: info.id, speed: 30 })
+    await speedMut({ id: info.id, speed: 50 })
     const setupProblem = await autoSetup(info.id, info.procedures)
     if (setupProblem && !reportDisconnect(setupProblem)) setBanner(setupProblem)
     const go = await goMut({ id: info.id })
@@ -1200,7 +1200,7 @@ export function App() {
               max={100}
               step={1}
               aria-label="Speed"
-              value={frame?.speed ?? 30}
+              value={frame?.speed ?? 50}
               disabled={!sessionId}
               onChange={(e) => {
                 if (sessionId) void speedMut({ id: sessionId, speed: Number(e.target.value) })
