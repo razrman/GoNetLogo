@@ -754,6 +754,14 @@ func Signature(r Result) string {
 	switch {
 	case strings.Contains(low, "non-standard character"):
 		return charSignature(r, low)
+	case strings.Contains(low, "unknown extension"):
+		return "extension " + phraseAfter(low, "unknown extension")
+	case strings.Contains(low, "unknown primitive"):
+		n := phraseAfter(low, "unknown primitive")
+		if i := strings.Index(n, ":"); i > 0 {
+			return "extension " + n[:i]
+		}
+		return "extension primitive"
 	case strings.Contains(low, "nothing named"):
 		n := named(low)
 		// extension:primitive is one identifier. An unimplemented
@@ -785,6 +793,18 @@ var declRe = regexp.MustCompile(`got\s+(\S+)`)
 
 // Hyphen is included so import-a: and view2.5d: stay one extension name.
 var colonRe = regexp.MustCompile(`([a-zA-Z_][a-zA-Z0-9_.?-]*)\s*:`)
+
+func phraseAfter(low, phrase string) string {
+	i := strings.Index(low, phrase)
+	if i < 0 {
+		return "?"
+	}
+	rest := strings.TrimSpace(low[i+len(phrase):])
+	if j := strings.IndexAny(rest, " \t\r\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	return strings.Trim(rest, `"'.,`)
+}
 
 func named(low string) string {
 	m := namedRe.FindStringSubmatch(low)

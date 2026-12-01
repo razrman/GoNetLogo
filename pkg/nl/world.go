@@ -90,6 +90,9 @@ type World struct {
 	// labels keep their value type. The view formats them with
 	// DisplayLabel when it paints. label-color and plabel-color stay in Vars.
 	drawing drawingLog
+	// ink is pixel data from bitmap:copy-to-drawing. Nil when the drawing
+	// has no imported image. clear-drawing and a world resize drop it.
+	ink *rasterInk
 
 	// mu guards mutation of the world against a concurrent render.
 	// A painter reads the last view published by unlockPublish and does
@@ -295,6 +298,7 @@ func (w *World) recreatePatches() {
 		}
 	}
 	w.drawing = drawingLog{}
+	w.ink = nil
 }
 
 // patchIndex is the slot of (px, py) on layer pzcor 0, the only layer of
@@ -2019,6 +2023,7 @@ func (w *World) Marks() []Mark {
 // colors stay. clear-all clears the drawing too.
 func (w *World) ClearDrawing() {
 	w.drawing = drawingLog{}
+	w.ink = nil
 }
 
 func (w *World) drawLine(x1, y1, z1, x2, y2, z2, col, size float64, erase bool) {

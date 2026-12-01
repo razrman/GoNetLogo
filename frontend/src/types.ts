@@ -167,6 +167,10 @@ export type World = WorldView & {
   shapes: TurtleShape[]
   patchColors: string
   drawing: DrawingMark[]
+  // RGBA bytes from bitmap:copy-to-drawing, base64. Empty when none.
+  drawingInk?: string
+  drawingInkWidth?: number
+  drawingInkHeight?: number
   labels: AgentLabel[]
   turtles: Turtle[]
   links: Link[]
@@ -195,7 +199,18 @@ export type Frame = {
   world: World
   plots: PlotView[]
   plotAppend: PlotPenDelta[]
+  sounds?: SoundEvent[]
   inspections?: Inspection[]
+}
+
+export type SoundEvent = {
+  kind: string
+  instrument: number
+  note: number
+  velocity: number
+  duration: number
+  delay?: number
+  drum: number
 }
 
 export type InspectionVar = {

@@ -442,13 +442,15 @@ func (r *subscriptionResolver) Frames(ctx context.Context, sessionID string) (<-
 				}
 			}
 			frame, nextEpoch, nextSeq, nextPlots := s.FrameSince(from.epoch, from.seq, from.plots)
+			sounds, nextSound := s.SoundEventsSince(from.sound)
+			frame.Sounds = sounds
 			// Keep at most one pending frame. A client that is behind
 			// loses the older payload instead of stalling the model.
 			select {
 			case <-ctx.Done():
 				return false
 			case out <- frame:
-				queued = &subCursor{epoch: nextEpoch, seq: nextSeq, plots: nextPlots}
+				queued = &subCursor{epoch: nextEpoch, seq: nextSeq, plots: nextPlots, sound: nextSound}
 				return true
 			default:
 				return true

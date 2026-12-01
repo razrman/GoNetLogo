@@ -12,4 +12,6 @@ type subCursor struct {
 	epoch int
 	seq   int
 	plots map[string]nl.PlotCursor
+	// sound is the last sound-extension sequence this subscriber was handed.
+	sound int
 }

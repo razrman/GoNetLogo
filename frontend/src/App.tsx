@@ -42,6 +42,7 @@ import {
   type LibraryEntry,
   type LibraryListing,
 } from './api'
+import { playFrameSounds, silenceSounds } from './sound'
 import type { Frame, PlotView, SessionInfo, SystemDynamics, Widget, WorldView } from './types'
 import { viewUpdateChoices, viewUpdatesFromModel, type ViewUpdates } from './viewUpdates'
 import { acceptWidgetYAML, noteDraftApplied, noteDraftTyped, settleWidgetYAML, widgetsApplyEnabled, widgetsLockedMessage } from './widgetsTab'
@@ -68,6 +69,7 @@ import {
 import { InfoView } from './InfoTab'
 import { LibraryBrowser } from './LibraryBrowser'
 import { parentFolder, readLastModelPath, writeLastModelPath } from './libraryMemory'
+import { modelLabel, modelOptions, modelSelectValue } from './modelList'
 import { readSeedOverride, rngSeedError, rngSeedForApply, seedControlState, writeSeedOverride } from './rngSeed'
 import { BoundInspector, ViewInput } from './Inspector'
 import { PopoutRoot, PopoutSlot } from './PopoutView'
@@ -282,6 +284,7 @@ export function App() {
     bootedFor.current = who
     let cancel = false
     const adopt = (info: SessionInfo) => {
+      silenceSounds()
       setSessionId(info.id)
       setModelName(info.modelName)
       appliedCode.current = info.code
@@ -722,6 +725,7 @@ export function App() {
   }
 
   function applyOpenedModel(info: SessionInfo) {
+    silenceSounds()
     setModelName(info.modelName)
     appliedCode.current = info.code
     setCode(info.code)
@@ -940,6 +944,7 @@ export function App() {
   }
 
   const onFrame = useCallback((next: Frame) => {
+    playFrameSounds(next.sounds)
     absorbOutput(outputState.current, next, setOutputText)
     const plots = absorbPlots(plotState.current, next)
     if (plots !== plotState.current) {
@@ -951,7 +956,7 @@ export function App() {
 
   const widgets = frame?.widgets ?? []
   const libraryNames = models.data?.models ?? []
-  const modelOptions = libraryNames.includes(modelName) || !modelName ? libraryNames : [modelName, ...libraryNames]
+  const menuModels = modelOptions(libraryNames, modelName)
   const goWidget = widgets.find((w) => w.kind === 'button' && w.display.toLowerCase() === 'go')
   const running = frame?.running ?? false
   const showDynamics = hasSystemDynamics(dynamics)
@@ -1119,14 +1124,14 @@ export function App() {
             <select
               className="model"
               aria-label="Models"
-              value={modelOptions.includes(modelName) ? modelName : ''}
-              disabled={!sessionId || modelOptions.length === 0}
+              value={modelSelectValue(menuModels, modelName)}
+              disabled={!sessionId || menuModels.length === 0}
               onChange={(e) => void onModel(e.target.value)}
             >
-            {modelOptions.length === 0 && <option value="">Loading models…</option>}
-            {modelOptions.map((name) => (
+            {menuModels.length === 0 && <option value="">Loading models…</option>}
+            {menuModels.map((name) => (
               <option key={name} value={name}>
-                {name.replace(/\.nlogo(x3d|x|3d)?$/i, '')}
+                {modelLabel(name)}
               </option>
             ))}
             </select>
@@ -2412,6 +2417,12 @@ function FrameBridge({
     query: Frames,
     variables: { id: sessionId },
   })
+  useEffect(() => {
+    return () => silenceSounds()
+  }, [sessionId])
+  useEffect(() => {
+    if (res.error) silenceSounds()
+  }, [res.error])
   useEffect(() => {
     if (res.data?.frames) onFrame(res.data.frames)
   }, [res.data, onFrame])

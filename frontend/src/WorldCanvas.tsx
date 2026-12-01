@@ -1,5 +1,6 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { assignBitmapSize, blitSource, softwareSurface, type SoftwareSurface } from './canvasSurface'
+import { paintDrawingInk } from './drawingInk'
 import { useViewInput } from './Inspector'
 import { agentUnderPoint, clickNotDrag, clientToWorld, inspectorClickAction } from './mouse'
 import type { TurtleShape, World } from './types'
@@ -201,7 +202,8 @@ function draw(canvas: HTMLCanvasElement, world: World | null) {
   }
 
   const marks = world.drawing ?? []
-  if (marks.length > 0) {
+  const hasInk = Boolean(world.drawingInk)
+  if (marks.length > 0 || hasInk) {
     const dw = world.width * scale
     const dh = world.height * scale
     const lw = Math.max(1, Math.round(dw))
@@ -212,7 +214,8 @@ function draw(canvas: HTMLCanvasElement, world: World | null) {
       const lctx = layer.ctx as CanvasRenderingContext2D
       lctx.clearRect(0, 0, lw, lh)
       lctx.imageSmoothingEnabled = false
-      drawDrawing(lctx, world, dw / world.width, shapes)
+      if (hasInk) paintDrawingInk(lctx, world.drawingInk, world.drawingInkWidth, world.drawingInkHeight)
+      if (marks.length > 0) drawDrawing(lctx, world, dw / world.width, shapes)
       ctx.drawImage(source, 0, 0, blit.w, blit.h)
     }
   }

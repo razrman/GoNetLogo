@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<model version="NetLogo 7.0.0" snapToGrid="false">
+  <code><![CDATA[
+extensions [ bitmap ]
+
+globals [ image gray scaled red-channel diff view-shot ]
+
+to setup
+  clear-all
+  set image bitmap:import "swatch.png"
+  bitmap:copy-to-pcolors image false
+  set gray bitmap:to-grayscale image
+  set scaled bitmap:scaled image (bitmap:width image * 2) (bitmap:height image * 2)
+  set red-channel bitmap:channel image 1
+  set diff bitmap:difference-rgb image gray
+  set view-shot bitmap:from-view
+  reset-ticks
+end
+
+to show-gray
+  bitmap:copy-to-pcolors gray true
+end
+
+to show-scaled
+  bitmap:copy-to-pcolors scaled false
+end
+
+to show-channel
+  bitmap:copy-to-pcolors red-channel false
+end
+
+to show-difference
+  bitmap:copy-to-pcolors diff false
+end
+
+to show-drawing
+  clear-drawing
+  bitmap:copy-to-drawing image 0 0
+end
+
+to show-view
+  set view-shot bitmap:from-view
+  bitmap:copy-to-pcolors view-shot false
+end
+
+to-report bitmap-width
+  ifelse is-number? image [ report 0 ] [ report bitmap:width image ]
+end
+
+to-report bitmap-height
+  ifelse is-number? image [ report 0 ] [ report bitmap:height image ]
+end
+
+to-report scaled-width
+  ifelse is-number? scaled [ report 0 ] [ report bitmap:width scaled ]
+end
+
+to-report scaled-height
+  ifelse is-number? scaled [ report 0 ] [ report bitmap:height scaled ]
+end
+]]></code>
+  <widgets>
+    <view x="10" y="10" wrappingAllowedX="false" wrappingAllowedY="false" frameRate="30.0" minPxcor="0" maxPxcor="7" minPycor="0" maxPycor="3" patchSize="20" fontSize="10" showTickCounter="true" width="180" height="100" tickCounterLabel="ticks" updateMode="1"></view>
+    <button x="210" y="10" height="32" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="setup">setup</button>
+    <button x="210" y="48" height="32" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="grayscale">show-gray</button>
+    <button x="210" y="86" height="32" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="scaled">show-scaled</button>
+    <button x="330" y="10" height="32" disableUntilTicks="false" forever="false" kind="Observer" width="120" display="red channel">show-channel</button>
+    <button x="330" y="48" height="32" disableUntilTicks="false" forever="false" kind="Observer" width="120" display="difference">show-difference</button>
+    <button x="330" y="86" height="32" disableUntilTicks="false" forever="false" kind="Observer" width="120" display="drawing">show-drawing</button>
+    <button x="460" y="10" height="32" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="from view">show-view</button>
+    <monitor x="210" y="130" height="50" fontSize="11" width="110" display="width" precision="0">bitmap-width</monitor>
+    <monitor x="330" y="130" height="50" fontSize="11" width="110" display="height" precision="0">bitmap-height</monitor>
+    <monitor x="450" y="130" height="50" fontSize="11" width="120" display="scaled width" precision="0">scaled-width</monitor>
+    <monitor x="450" y="186" height="50" fontSize="11" width="120" display="scaled height" precision="0">scaled-height</monitor>
+  </widgets>
+  <info><![CDATA[
+## WHAT IS IT?
+
+This model exercises the bitmap extension. setup imports swatch.png from the model folder, paints it onto the patches, and builds a grayscale copy, a scaled copy, the red channel, the difference from the grayscale image, and a snapshot of the view.
+]]></info>
+</model>

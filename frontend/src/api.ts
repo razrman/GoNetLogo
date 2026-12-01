@@ -499,6 +499,9 @@ export const Frames = `
         }
         patchColors
         drawing { pen erase x y z x2 y2 z2 heading pitch roll size shape r g b }
+        drawingInk
+        drawingInkWidth
+        drawingInkHeight
         labels { who px py lx ly z text r g b }
         turtles { who x y z heading pitch roll size shape hidden r g b }
         links { x1 y1 z1 x2 y2 z2 hidden r g b }
@@ -525,6 +528,7 @@ export const Frames = `
         reset
         points { x y down }
       }
+      sounds { kind instrument note velocity duration delay drum }
       inspections {
         kind
         who

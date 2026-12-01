@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { gridDotPaint, layoutScale, placeInterface, readableFontPx, type Box, type GridSpacing, type LayoutChoice } from './interfaceLayout'
+import { gridDotPaint, layoutScale, layoutToggleChoice, placeInterface, readableFontPx, type Box, type GridSpacing, type LayoutChoice } from './interfaceLayout'
 
 export function InterfaceCanvas({
   view,
@@ -133,17 +133,20 @@ export function LayoutToggle({
       title={forcedColumn ? 'This model has no usable positions, so the column layout is shown.' : undefined}
     >
       <span>Layout</span>
-      {layoutOptions.map((opt) => (
+      {layoutOptions.map((opt) => {
+        const selected = layoutToggleChoice(choice, forcedColumn) === opt.id
+        return (
         <button
           key={opt.id}
           type="button"
-          className={choice === opt.id ? 'on' : undefined}
-          aria-pressed={choice === opt.id}
+          className={selected ? 'on' : undefined}
+          aria-pressed={selected}
           onClick={() => onChange(opt.id)}
         >
           {opt.label}
         </button>
-      ))}
+        )
+      })}
     </div>
   )
 }
