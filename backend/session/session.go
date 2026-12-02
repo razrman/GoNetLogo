@@ -698,10 +698,13 @@ func (s *Session) runStepSlot() {
 }
 
 // paceTicks runs an on-ticks model until it stops, the speed slider hits
-// warp, or the view is no longer tick-based. A go that does not advance
-// ticks does not consume a speed step: go is called again after a short
-// pause. A go that does tick waits out the speed-slider interval, minus
-// any time the model already spent waiting (an every block).
+// warp, or the view is no longer tick-based. A go that neither advances
+// ticks nor runs display does not consume a speed step: go is called
+// again after a short pause so every can elapse. A go that ticks or
+// displays waits out the speed-slider interval, minus any time the model
+// already spent waiting (an every block). display is a view update in
+// NetLogo even when the tick counter stays put, which is how Frogger,
+// Pac-Man, Tetris, and the other real-time games move.
 func (s *Session) paceTicks() {
 	var prev time.Time
 	for {
@@ -771,8 +774,9 @@ func (s *Session) drainOneOnce() bool {
 	return !s.closed && !s.cancelRun
 }
 
-// runUntilTick calls go until ticks advance or the run stops.
-// polled is true when at least one call returned without a tick.
+// runUntilTick calls go until a view update or the run stops.
+// A view update is a tick or an explicit display. polled is true when
+// at least one call returned without one.
 func (s *Session) runUntilTick() (polled, advanced, stopped bool) {
 	for {
 		s.mu.Lock()
@@ -785,6 +789,7 @@ func (s *Session) runUntilTick() (polled, advanced, stopped bool) {
 			return polled, false, true
 		}
 		before, beforeOK := tickCountLocked(s)
+		beforeDisplay := s.displayGenerationLocked()
 		_, err := s.runIndexLocked(s.running)
 		after, afterOK := tickCountLocked(s)
 		if errors.Is(err, errModelBusy) {
@@ -793,7 +798,7 @@ func (s *Session) runUntilTick() (polled, advanced, stopped bool) {
 		}
 		halted := s.running < 0
 		now := time.Now()
-		step := ticksAdvanced(before, beforeOK, after, afterOK)
+		step := ticksAdvanced(before, beforeOK, after, afterOK) || s.displayGenerationLocked() != beforeDisplay
 		if err == nil && step {
 			s.pub.Produce(1)
 		}
@@ -811,6 +816,13 @@ func (s *Session) runUntilTick() (polled, advanced, stopped bool) {
 			return polled, false, true
 		}
 	}
+}
+
+func (s *Session) displayGenerationLocked() uint64 {
+	if s.vm == nil {
+		return 0
+	}
+	return s.vm.DisplayGeneration()
 }
 
 func tickCountLocked(s *Session) (float64, bool) {

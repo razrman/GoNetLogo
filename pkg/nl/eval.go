@@ -116,6 +116,10 @@ type VM struct {
 	// viewHook copies the world for the UI. It runs with World.mu held
 	// and must not lock the world again.
 	viewHook func()
+	// displayGen counts display commands. NetLogo treats display as a
+	// view update even when the tick counter does not move. The session
+	// paces and publishes on-ticks models from this count.
+	displayGen atomic.Uint64
 	timer      time.Time
 	scopePool  []*scope
 	tasks      int
@@ -220,6 +224,16 @@ func (vm *VM) showViewLocked() {
 		return
 	}
 	vm.viewHook()
+}
+
+// DisplayGeneration is how many times the display command has run.
+// The automatic snapshot at the end of a button does not count: only
+// an explicit display is a NetLogo view update.
+func (vm *VM) DisplayGeneration() uint64 {
+	if vm == nil {
+		return 0
+	}
+	return vm.displayGen.Load()
 }
 
 // ShowView records the current world for callers that do not hold World.mu.
