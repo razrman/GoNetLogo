@@ -835,6 +835,10 @@ body.pane-row, body.pane-row * { cursor: row-resize !important; }
   line-height: 1.1;
 }
 
+.iface-item:has(.readout-lines) {
+  overflow: auto;
+}
+
 .iface-item .widget select,
 .iface-item .widget input[type="text"] {
   width: 100%;
@@ -1053,6 +1057,38 @@ canvas.world,
   font-variant-numeric: tabular-nums;
   font-size: 1.35rem;
   font-family: Palatino, "Palatino Linotype", serif;
+}
+
+/* A monitor can be several lines, one track per line. Newlines stay
+   line breaks, long lines wrap, and extra lines scroll inside the box. */
+.widget.monitor {
+  min-height: 0;
+}
+.widget.monitor .readout {
+  white-space: pre-wrap;
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.widget.monitor .readout-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4em;
+}
+.widget.monitor .swatch {
+  width: 0.85em;
+  height: 0.85em;
+  margin-top: 0.2em;
+  border-radius: 2px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+}
+.widget.monitor .readout-lines {
+  font-size: 0.92rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  line-height: 1.35;
+  font-variant-numeric: normal;
 }
 
 .widget button.iface {

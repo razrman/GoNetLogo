@@ -21,6 +21,7 @@ globals [
   song-programs
   spawned
   track-overrides
+  song-tracks
   done-index
   next-due
   note-count
@@ -49,6 +50,7 @@ to setup
   set restart? false
   set at-end? false
   set track-overrides n-values 32 ["from file"]
+  set song-tracks []
   set track-summary "(no song)"
   set song-notes []
   set song-programs []
@@ -56,6 +58,10 @@ to setup
   draw-keyboard
   on-chooser "folder" "choose-folder"
   on-chooser "song-file" "choose-song"
+  on-chooser "instrument" "choose-instrument"
+  on-chooser "edit-track" "choose-edit-track"
+  on-chooser "track-instrument" "choose-track-instrument"
+  fill-track-chooser
   choose-folder
   reset-ticks
 end
@@ -170,9 +176,12 @@ to install-song
   set restart? false
   set clock-mark timer
   set loaded? true
+  set track-overrides n-values 32 ["from file"]
+  set song-tracks midi:tracks song
   set-song-end
   ask bars [ die ]
   clear-drawing
+  fill-track-chooser
   build-summary
   draw-keyboard
 end
@@ -187,25 +196,110 @@ to set-song-end
   ]
 end
 
+;; The tracks monitor names the instrument that will play, not only the
+;; program stored in the file. A track override wins, then the instrument
+;; menu, then the file (channel 9 is the drum kit).
+;; One line per track that has notes. A conductor track with no notes,
+;; such as T0 in some files, is left out. The color name matches the bars.
 to build-summary
   let line ""
-  if midi:song? song [
-    foreach midi:tracks song [ t ->
-      set line (word line "T" item 0 t " " item 2 t " ch " item 3 t " notes " item 1 t " / ")
+  if is-list? song-tracks [
+    foreach song-tracks [ t ->
+      if item 1 t > 0 [
+        let id item 0 t
+        let file-name item 2 t
+        let channel item 3 t
+        let used track-voice id channel file-name
+        let bit (word track-color-name id "  T" id "  " used)
+        if used != file-name [
+          set bit (word bit " (file: " file-name ")")
+        ]
+        set bit (word bit "  ch " channel "  " item 1 t " notes")
+        ifelse line = ""
+          [ set line bit ]
+          [ set line (word line "\n" bit) ]
+      ]
     ]
   ]
-  ifelse line = ""
-    [ set track-summary "(no song)" ]
-    [ set track-summary line ]
+  ifelse line = "" [
+    ifelse is-list? song-tracks and not empty? song-tracks
+      [ set track-summary "(no notes)" ]
+      [ set track-summary "(no song)" ]
+  ] [
+    set track-summary line
+  ]
+end
+
+to-report track-voice [track channel file-name]
+  if is-list? track-overrides and track >= 0 and track < length track-overrides [
+    let over item track track-overrides
+    if over != "from file" [ report over ]
+  ]
+  if instrument != "from file" [ report instrument ]
+  if channel = 9 [ report "STANDARD DRUM KIT" ]
+  if is-string? file-name and file-name != "" [ report file-name ]
+  report "ACOUSTIC GRAND PIANO"
+end
+
+to choose-instrument
+  build-summary
+end
+
+to choose-edit-track
+  show-track-override
+end
+
+to choose-track-instrument
+  apply-track-instrument
+end
+
+;; The track menu is one row per track that has notes. A one-track song says so.
+to fill-track-chooser
+  let names []
+  if is-list? song-tracks [
+    foreach song-tracks [ t ->
+      if item 1 t > 0 [
+        set names lput (word "T" item 0 t " " item 2 t) names
+      ]
+    ]
+  ]
+  if length names = 1 [
+    set names replace-item 0 names (word item 0 names " (only track)")
+  ]
+  ifelse empty? names [
+    set-chooser-items "edit-track" ["(no tracks)"]
+  ] [
+    set-chooser-items "edit-track" names
+    show-track-override
+  ]
+end
+
+;; The track instrument menu shows the override for the track just picked.
+to show-track-override
+  let name "from file"
+  let i track-index
+  if is-list? track-overrides and i >= 0 and i < length track-overrides [
+    set name item i track-overrides
+  ]
+  set track-instrument name
+  set-chooser-items "track-instrument" fput "from file" sound:instruments
+end
+
+to-report track-index
+  if not is-string? edit-track [ report -1 ]
+  let space position " " edit-track
+  if not is-number? space or space < 2 [ report -1 ]
+  report read-from-string substring edit-track 1 space
 end
 
 to apply-track-instrument
   if not is-list? track-overrides [
     set track-overrides n-values 32 ["from file"]
   ]
-  let i round edit-track
+  let i track-index
   if i < 0 or i >= length track-overrides [ stop ]
   set track-overrides replace-item i track-overrides track-instrument
+  build-summary
 end
 
 to refresh-roll
@@ -367,6 +461,11 @@ to-report track-color [track]
   report item (track mod length colors) colors
 end
 
+to-report track-color-name [track]
+  let names ["red" "orange" "yellow" "lime" "cyan" "blue" "violet" "magenta" "pink" "green" "turquoise" "sky"]
+  report item (track mod length names) names
+end
+
 to-report black-key? [pitch]
   let n pitch mod 12
   report n = 1 or n = 3 or n = 6 or n = 8 or n = 10
@@ -520,8 +619,10 @@ end
       <choice type="string" value="APPLAUSE"></choice>
       <choice type="string" value="GUNSHOT"></choice>
     </chooser>
-    <slider x="8" step="1.0" y="532" max="31.0" width="338" display="edit track" height="48" min="0.0" direction="Horizontal" default="0.0" variable="edit-track"></slider>
-    <chooser x="8" y="586" height="55" variable="track-instrument" current="0" width="338" display="track instrument">
+    <chooser x="8" y="532" height="55" variable="edit-track" current="0" width="338" display="track">
+      <choice type="string" value="(no tracks)"></choice>
+    </chooser>
+    <chooser x="8" y="594" height="55" variable="track-instrument" current="0" width="338" display="track instrument">
       <choice type="string" value="from file"></choice>
       <choice type="string" value="ACOUSTIC GRAND PIANO"></choice>
       <choice type="string" value="BRIGHT ACOUSTIC PIANO"></choice>
@@ -652,12 +753,12 @@ end
       <choice type="string" value="APPLAUSE"></choice>
       <choice type="string" value="GUNSHOT"></choice>
     </chooser>
-    <button x="8" y="648" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="338" display="apply track instrument">apply-track-instrument</button>
-    <monitor x="8" precision="2" y="692" height="40" fontSize="11" width="164" display="song time">song-time</monitor>
-    <monitor x="180" precision="0" y="692" height="40" fontSize="11" width="166" display="notes">note-count</monitor>
-    <monitor x="360" precision="0" y="360" height="50" fontSize="10" width="616" display="tracks">track-summary</monitor>
-    <note x="360" y="418" backgroundDark="0" fontSize="11" width="616" markdown="false" height="70" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
-Play runs until the last note ends, then stops. Play again to restart.</note>
+    <monitor x="8" precision="2" y="656" height="40" fontSize="11" width="164" display="song time">song-time</monitor>
+    <monitor x="180" precision="0" y="656" height="40" fontSize="11" width="166" display="notes">note-count</monitor>
+    <monitor x="360" precision="0" y="360" height="168" fontSize="11" width="616" display="tracks">track-summary</monitor>
+    <note x="360" y="536" backgroundDark="0" fontSize="11" width="616" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
+Play runs until the last note ends, then stops. Play again to restart.
+Each track with notes is one line, in that track's color. A song with one track does not need the track menu.</note>
   </widgets>
   <info><![CDATA[
 ## WHAT IS IT?
@@ -678,13 +779,17 @@ The roll keeps a turtle only for a note that is inside the look-ahead window. Th
 
 Playback follows the clock. `go` adds the time since the previous tick, scaled by the tempo slider, and schedules notes that fall due with `sound:play-note-later`. If a frame arrives late, notes that should already be sounding start with whatever duration they have left. Pausing the forever button does not add the gap to the song.
 
-The instrument chooser says "from file" unless you pick a General MIDI instrument for every track. Apply track instrument stores an override for one track (0 through 31). A track override wins over the global chooser. With neither set, the model uses the program change in the file, or Acoustic Grand Piano when the file never sends one. Piano rolls are usually piano.
+The tracks monitor names the instrument that will play on each track, one track per line: color, track number, instrument, channel, and note count. A track override wins, then the instrument menu, then the program in the file. Channel 9 stays the drum kit unless you override it. When the instrument you hear is not the one stored in the file, the file's program is shown in parentheses. Tracks with no notes are left out. The monitor updates when you change the instrument menu or a track override. Extra lines scroll inside the monitor.
+
+The track menu lists the tracks that have notes, such as `T1 VIOLIN`. A song with one such track says `(only track)`: the instrument menu is enough, and the per-track menu is not needed. Picking a row in track instrument applies to the track you selected. There is no apply button.
 
 ## HOW TO USE IT
 
 Press setup. The file menu fills from the folder you chose, and it fills again when you change folders. Pick a file to load it. Press play. At the end of the roll, play pops back up. Press play again, or pick another file, to start from the beginning.
 
 Play is a forever button. Press it again to stop the loop, or press pause to silence the notes and stop the loop. When the last note ends, play pops back up by itself. The next press, and loading another file, both start from the beginning. Tempo scale speeds the song up or slows it down. Volume scales MIDI velocity. Look ahead is how many seconds of music are visible above the keys, which is also how fast the bars fall.
+
+The instrument menu changes every track that is still "from file". The track menu is for a song with more than one track that has notes. Pick the track, then pick its instrument. That choice applies at once, and the tracks monitor shows it on its own line. A one-track song labels that track `(only track)`.
 
 The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter.
 

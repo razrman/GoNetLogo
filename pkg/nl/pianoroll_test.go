@@ -70,6 +70,112 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	if got := strings.TrimSpace(mustEval(t, vm, "ticks")); got != "3" {
 		t.Fatalf("ticks %s", got)
 	}
+	if got := strings.TrimSpace(mustEval(t, vm, "track-summary")); got != "red  T0  ACOUSTIC GRAND PIANO  ch 0  3 notes" {
+		t.Fatalf("track summary %q", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "edit-track")); got != "T0 ACOUSTIC GRAND PIANO (only track)" {
+		t.Fatalf("only track %q", got)
+	}
+	if _, err := vm.ExecuteLine(`set instrument "ELECTRIC GRAND PIANO"`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("choose-instrument"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "track-summary")); got != "red  T0  ELECTRIC GRAND PIANO (file: ACOUSTIC GRAND PIANO)  ch 0  3 notes" {
+		t.Fatalf("instrument summary %q", got)
+	}
+}
+
+func TestPianorollTrackVoices(t *testing.T) {
+	body := midiFile(1, 480,
+		midiTrack(
+			midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+		),
+		midiTrack(
+			midiEv{0, []byte{0xC0, 0}},
+			midiEv{0, []byte{0x90, 60, 80}},
+			midiEv{480, []byte{0x80, 60, 0}},
+			midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+		),
+		midiTrack(
+			midiEv{0, []byte{0xC1, 40}},
+			midiEv{0, []byte{0x91, 67, 80}},
+			midiEv{480, []byte{0x81, 67, 0}},
+			midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+		),
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/pianorolls/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["duo.mid"]}`))
+		case "/assets/pianorolls/duo.mid":
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+
+	model := loadModel(t, "library/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatal(err)
+	}
+	over := vm.ChooserOverlays()["edit-track"]
+	if len(over.Items) != 2 || over.Items[0] != "T1 ACOUSTIC GRAND PIANO" || over.Items[1] != "T2 VIOLIN" {
+		t.Fatalf("track menu %+v", over)
+	}
+	summary := strings.TrimSpace(mustEval(t, vm, "track-summary"))
+	want := "orange  T1  ACOUSTIC GRAND PIANO  ch 0  1 notes\nyellow  T2  VIOLIN  ch 1  1 notes"
+	if summary != want {
+		t.Fatalf("file programs %q", summary)
+	}
+	if _, err := vm.ExecuteLine(`set track-instrument "TRUMPET"`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("choose-track-instrument"); err != nil {
+		t.Fatal(err)
+	}
+	summary = strings.TrimSpace(mustEval(t, vm, "track-summary"))
+	if !strings.Contains(summary, "orange  T1  TRUMPET (file: ACOUSTIC GRAND PIANO)  ch 0  1 notes") || !strings.Contains(summary, "yellow  T2  VIOLIN  ch 1  1 notes") {
+		t.Fatalf("track override %q", summary)
+	}
+	if _, err := vm.ExecuteLine(`set instrument "FLUTE"`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("choose-instrument"); err != nil {
+		t.Fatal(err)
+	}
+	summary = strings.TrimSpace(mustEval(t, vm, "track-summary"))
+	if !strings.Contains(summary, "orange  T1  TRUMPET (file: ACOUSTIC GRAND PIANO)") || !strings.Contains(summary, "yellow  T2  FLUTE (file: VIOLIN)") {
+		t.Fatalf("global instrument %q", summary)
+	}
+	if _, err := vm.ExecuteLine(`set edit-track "T2 VIOLIN"`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("choose-edit-track"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "track-instrument")); got != "from file" {
+		t.Fatalf("track 1 override shown %q", got)
+	}
+	if _, err := vm.ExecuteLine(`set track-instrument "VIOLA"`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("choose-track-instrument"); err != nil {
+		t.Fatal(err)
+	}
+	summary = strings.TrimSpace(mustEval(t, vm, "track-summary"))
+	if !strings.Contains(summary, "yellow  T2  VIOLA (file: VIOLIN)") || !strings.Contains(summary, "orange  T1  TRUMPET") || strings.Contains(summary, "T0 ") {
+		t.Fatalf("second track %q", summary)
+	}
 }
 
 func TestMidiFileURLAndHTTPLoad(t *testing.T) {

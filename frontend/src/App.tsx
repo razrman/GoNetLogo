@@ -42,6 +42,7 @@ import {
   type LibraryEntry,
   type LibraryListing,
 } from './api'
+import { monitorLines, monitorSwatch } from './monitorLines'
 import { playFrameSounds, silenceSounds } from './sound'
 import type { Frame, PlotView, SessionInfo, SystemDynamics, Widget, WorldView } from './types'
 import { viewUpdateChoices, viewUpdatesFromModel, type ViewUpdates } from './viewUpdates'
@@ -2315,10 +2316,21 @@ function WidgetView({
   }
 
   if (widget.kind === 'monitor') {
+    const lines = monitorLines(widget.reading ?? '—')
     return (
       <div className={fitted ? `widget ${widget.kind}` : 'widget'} {...tip}>
         <div className="label">{widget.display}</div>
-        <div className="readout">{widget.reading ?? '—'}</div>
+        <div className={lines.length > 1 ? 'readout readout-lines' : 'readout'}>
+          {lines.map((line, i) => {
+            const swatch = monitorSwatch(line)
+            return (
+              <div className="readout-line" key={i}>
+                {swatch ? <span className="swatch" style={{ background: swatch }} aria-hidden="true" /> : null}
+                <span>{line}</span>
+              </div>
+            )
+          })}
+        </div>
       </div>
     )
   }
