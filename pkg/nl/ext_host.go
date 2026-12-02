@@ -269,6 +269,34 @@ func (h *extHost) RenderView() (int, int, []byte, error) {
 	return w, ht, out, nil
 }
 
+func (h *extHost) PatchSize() float64 {
+	if h.vm == nil || h.vm.World == nil {
+		return 0
+	}
+	return h.vm.World.PatchSize
+}
+
+func (h *extHost) Resource(name string) (string, bool) {
+	if h.vm == nil {
+		return "", false
+	}
+	return h.vm.resource(name)
+}
+
+func (h *extHost) ResourceNames() []string {
+	if h.vm == nil {
+		return nil
+	}
+	return h.vm.resourceNames()
+}
+
+func (h *extHost) ImportWorld(text string) error {
+	if h.vm == nil || h.vm.World == nil {
+		return fmt.Errorf("import-a:world found no world")
+	}
+	return h.vm.importWorld(text)
+}
+
 func (h *extHost) EmitSound(kind string, instrument, note, velocity, drum int, duration, delay float64) {
 	if h.vm == nil {
 		return

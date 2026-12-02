@@ -7,6 +7,8 @@ import (
 	"gonetlogo/pkg/nl/ext"
 	_ "gonetlogo/pkg/nl/ext/array"
 	_ "gonetlogo/pkg/nl/ext/bitmap"
+	_ "gonetlogo/pkg/nl/ext/import-a"
+	_ "gonetlogo/pkg/nl/ext/resource"
 	_ "gonetlogo/pkg/nl/ext/sound"
 	_ "gonetlogo/pkg/nl/ext/table"
 )

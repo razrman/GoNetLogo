@@ -158,6 +158,9 @@ type VM struct {
 	// sounds is the recent MIDI events from the sound extension.
 	soundSeq int
 	sounds   []SoundEvent
+	// resources are the files bundled with the model.
+	resources  []Resource
+	resourceBy map[string]string
 	// mouse is the view pointer. Reporters read it without the world lock
 	// so a forever button sees moves that arrive during a step.
 	mouse *mouseState

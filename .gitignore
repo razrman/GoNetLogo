@@ -2,6 +2,7 @@
 *.exe
 *.test
 /bin/
+/build/
 /run/
 backend/cmd/server/webdist/
 frontend/node_modules

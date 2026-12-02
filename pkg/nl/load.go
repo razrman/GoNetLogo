@@ -133,6 +133,10 @@ type FileModel struct {
 	// system-dynamics-setup, system-dynamics-go, system-dynamics-do-plot,
 	// and the stock and flow reporters.
 	Dynamics *SystemDynamics
+	// Resources are files bundled in a .nlogox <resources> section.
+	// Data is the text resource:get reports: raw text for text types,
+	// and the base64 payload for images and other binary types.
+	Resources []Resource
 }
 
 // Is3DModelFile reports whether a file name has a NetLogo 3D extension.
@@ -672,6 +676,10 @@ func parseNLogoX(name, content string) (*FileModel, error) {
 				return nil, err
 			}
 			m.Code = text
+		case "resources":
+			if err := m.readResources(dec); err != nil {
+				return nil, err
+			}
 		case "info":
 			text, err := readElementText(dec, se.Name.Local)
 			if err != nil {
@@ -1429,6 +1437,7 @@ func (m *FileModel) NewVM(seed int64) (*VM, error) {
 		vm.ModelDir = filepath.Dir(m.Path)
 	}
 	m.Apply(vm)
+	vm.setResources(m.Resources)
 	return vm, nil
 }
 

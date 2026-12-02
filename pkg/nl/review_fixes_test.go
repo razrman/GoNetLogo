@@ -7,16 +7,20 @@ import (
 	"testing"
 )
 
-func TestUnsupportedWorldImport(t *testing.T) {
+func TestUnsupportedWorldExport(t *testing.T) {
 	vm := NewVM(mustParse(t, "to go end"), nil)
+	_, err := vm.ExecuteLine(`export-world "w.csv"`)
+	if err == nil || !strings.Contains(err.Error(), "not supported yet") {
+		t.Fatalf("export-world: %v", err)
+	}
 	for _, line := range []string{
 		`import-world "w.csv"`,
-		`export-world "w.csv"`,
 		`import-pcolors "p.png"`,
 		`import-pcolors-rgb "p.png"`,
+		`import-drawing "p.png"`,
 	} {
 		_, err := vm.ExecuteLine(line)
-		if err == nil || !strings.Contains(err.Error(), "not supported yet") {
+		if err == nil || !strings.Contains(err.Error(), "cannot read") {
 			t.Fatalf("%s: %v", line, err)
 		}
 	}
