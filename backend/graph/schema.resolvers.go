@@ -304,11 +304,6 @@ func (r *mutationResolver) StopInspectingAgent(ctx context.Context, sessionID st
 	return true, nil
 }
 
-// Models is the resolver for the models field.
-func (r *queryResolver) Models(ctx context.Context) ([]string, error) {
-	return r.Store.Models()
-}
-
 // Session is the resolver for the session field.
 func (r *queryResolver) Session(ctx context.Context, id string) (*model.Session, error) {
 	s, ok := r.Store.Use(id)

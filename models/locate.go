@@ -30,8 +30,8 @@ func ModelsRoot() (string, error) {
 
 // OpenDir is the folder the Open command should start in.
 // GONETLOGO_MODELS_DIR wins when it names an existing directory. A missing
-// override is ignored and the search continues. The next choice is
-// <models root>/library when that directory exists, then the models root.
+// override is ignored and the search continues. The next choice is the
+// models root, so the Open browser lists both library/ and gnl/.
 // ok is false when no models directory can be found.
 func OpenDir() (string, bool) {
 	if dir := strings.TrimSpace(os.Getenv("GONETLOGO_MODELS_DIR")); dir != "" {
@@ -42,13 +42,6 @@ func OpenDir() (string, bool) {
 	root, err := ModelsRoot()
 	if err != nil {
 		return "", false
-	}
-	lib := filepath.Join(root, "library")
-	if info, err := os.Stat(lib); err == nil && info.IsDir() {
-		if resolved, err := filepath.EvalSymlinks(lib); err == nil {
-			return filepath.Clean(resolved), true
-		}
-		return filepath.Clean(lib), true
 	}
 	return root, true
 }

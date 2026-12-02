@@ -5,7 +5,8 @@
 //	go run ./cmd/modelcheck -skip-run
 //	go run ./cmd/modelcheck -json -out modelcheck.json
 //
-// The default set is models/library plus models/Robby the Robot.nlogo.
+// The default set is the stock models/library plus models/Robby the Robot.nlogo.
+// GoNetLogo models live under models/gnl and are not part of that set.
 // Compile is the code tab plus button, monitor, and plot command lists.
 // Setup and each go tick give up after -timeout. A world longer than
 // -max-side patches on either axis is compiled and not run.

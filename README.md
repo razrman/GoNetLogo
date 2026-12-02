@@ -226,7 +226,7 @@ The schema lives in `schema/schema.graphqls`. Operations:
 
 | Kind | Fields |
 | --- | --- |
-| Query | `models`, `session(id)`, `worldSettings(sessionId)` |
+| Query | `library(path)`, `session(id)`, `worldSettings(sessionId)` |
 | Mutation | `createSession`, `loadModel`, `loadModelSource`, `loadModelFile`, `setCode`, `runCommand`, `setup`, `go`, `stop`, `step`, `pressButton`, `setSpeed`, `setFrameRate`, `setViewUpdates`, `setSlider`, `setSwitch`, `setChooser`, `setInput`, `setWorld` |
 | Subscription | `frames(sessionId)` over a websocket |
 
@@ -271,9 +271,9 @@ Colors are NetLogo numbers in `[0, 140)`, with the fourteen base hues and the sa
 
 ## Demo models
 
-`models/` holds the original demo programs, the embedded sample `Robby the Robot.nlogo` (CC0; the citation is in `models/README.md`), and `models/library/`, a snapshot of the NetLogo Models Library. Those library files keep their own licenses, mostly CC BY-NC-SA 3.0, some public domain. See `models/library/README.md`. `Robby the Robot.nlogo` stays at that path so existing demos and tests keep working. The library copy of the same model is the current `.nlogox` file.
+`models/` holds the original demo programs, the embedded sample `Robby the Robot.nlogo` (CC0; the citation is in `models/README.md`), `models/library/`, an unmodified snapshot of the NetLogo Models Library, and `models/gnl/`, the GoNetLogo models. Library files keep their own licenses, mostly CC BY-NC-SA 3.0, some public domain. See `models/library/README.md` and `models/README.md`. `Robby the Robot.nlogo` stays at that path so existing demos and tests keep working. The library copy of the same model is the current `.nlogox` file.
 
-`loadModel` still serves only the embedded demos. **Open model…** in the web UI lists the library from the server and loads the chosen file with `loadModelFile`. If that folder cannot be resolved, the button falls back to choosing a file on this computer (`loadModelSource`). `GONETLOGO_MODELS_DIR` overrides the Open folder when it names an existing directory. A missing override is ignored. `MODELS_DIR` is the only directory the server will read. When it is unset, GoNetLogo looks for `models/` from the working directory and from the executable, including `bin/`. Absolute paths and any `..` segment are rejected. The browser can list `GONETLOGO_MODELS_DIR` only when that directory is inside `MODELS_DIR`.
+`loadModel` still serves only the embedded demos. **Open model…** in the web UI starts at the models root, which lists the NetLogo library and the GoNetLogo models, and loads the chosen file with `loadModelFile`. A model under `gnl/` uses the same relative resources as one under `library/`. If that folder cannot be resolved, the button falls back to choosing a file on this computer (`loadModelSource`). `GONETLOGO_MODELS_DIR` overrides the Open folder when it names an existing directory. A missing override is ignored. `MODELS_DIR` is the only directory the server will read. When it is unset, GoNetLogo looks for `models/` from the working directory and from the executable, including `bin/`. Absolute paths and any `..` segment are rejected. The browser can list `GONETLOGO_MODELS_DIR` only when that directory is inside `MODELS_DIR`. The Docker image copies the whole `models/` tree, including `library/` and `gnl/`, to `/models`.
 
 | Model | What it shows |
 | --- | --- |

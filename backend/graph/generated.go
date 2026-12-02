@@ -271,7 +271,6 @@ type ComplexityRoot struct {
 	Query struct {
 		Library       func(childComplexity int, path *string) int
 		ModelFile     func(childComplexity int, sessionID string) int
-		Models        func(childComplexity int) int
 		Session       func(childComplexity int, id string) int
 		WidgetYaml    func(childComplexity int, sessionID string) int
 		WorldSettings func(childComplexity int, sessionID string) int
@@ -487,7 +486,6 @@ type MutationResolver interface {
 	StopInspectingAgent(ctx context.Context, sessionID string, kind string, who *int, pxcor *int, pycor *int, pzcor *int) (bool, error)
 }
 type QueryResolver interface {
-	Models(ctx context.Context) ([]string, error)
 	Session(ctx context.Context, id string) (*model.Session, error)
 	WorldSettings(ctx context.Context, sessionID string) (*model.WorldSettings, error)
 	Library(ctx context.Context, path *string) (*model.LibraryListing, error)
@@ -1794,13 +1792,6 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.Query.ModelFile(childComplexity, args["sessionId"].(string)), true
 
-	case "Query.models":
-		if e.complexity.Query.Models == nil {
-			break
-		}
-
-		return e.complexity.Query.Models(childComplexity), true
-
 	case "Query.session":
 		if e.complexity.Query.Session == nil {
 			break
@@ -2983,14 +2974,14 @@ var sources = []*ast.Source{
 # can both treat it as the contract.
 
 type Query {
-  models: [String!]!
   session(id: ID!): Session
   """Dimensions, patch size, and wrapping for one session."""
   worldSettings(sessionId: ID!): WorldSettings!
   """
   List one folder of the server models directory for the Open browser.
-  Omit path to start at the models library. That folder is GONETLOGO_MODELS_DIR
-  when it sits inside the models directory, otherwise models/library.
+  Omit path to start where Open starts. That folder is GONETLOGO_MODELS_DIR
+  when it sits inside the models directory, otherwise the models root, which
+  lists the NetLogo library and the GoNetLogo models.
   Pass an empty string to list the models root.
   available is false when the folder cannot be listed. entries is then empty,
   and the client should fall back to choosing a file on this computer.
@@ -13385,50 +13376,6 @@ func (ec *executionContext) fieldContext_PlotView_pens(_ context.Context, field 
 				return ec.fieldContext_PlotPenView_interval(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PlotPenView", field.Name)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Query_models(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Query_models(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
-		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Query().Models(rctx)
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.([]string)
-	fc.Result = res
-	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Query_models(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Query",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type String does not have child fields")
 		},
 	}
 	return fc, nil
@@ -23994,28 +23941,6 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Query")
-		case "models":
-			field := field
-
-			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
-				defer func() {
-					if r := recover(); r != nil {
-						ec.Error(ctx, ec.Recover(ctx, r))
-					}
-				}()
-				res = ec._Query_models(ctx, field)
-				if res == graphql.Null {
-					atomic.AddUint32(&fs.Invalids, 1)
-				}
-				return res
-			}
-
-			rrm := func(ctx context.Context) graphql.Marshaler {
-				return ec.OperationContext.RootResolverMiddleware(ctx,
-					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
-			}
-
-			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "session":
 			field := field
 

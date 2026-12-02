@@ -10,7 +10,7 @@ import (
 // Learning bets heads at learning-bet, then freezes a Laplace estimate and
 // switches to the favored side. p-heads is the coin only.
 func TestKellyLearningPhase(t *testing.T) {
-	m := loadModel(t, "library/gonetlogotest/Kelly Criterion.nlogox")
+	m := loadModel(t, "gnl/gonetlogotest/Kelly Criterion.nlogox")
 	if strings.Count(m.Code, "p-heads") != 1 || !strings.Contains(m.Code, "random-float 1 < p-heads") {
 		t.Fatalf("p-heads should be read only to flip the coin, code has %d", strings.Count(m.Code, "p-heads"))
 	}
