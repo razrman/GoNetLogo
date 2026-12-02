@@ -71,7 +71,7 @@ func TestPianorollRuns(t *testing.T) {
 	t.Setenv("VITE_MIDI_BASE", "")
 	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
 	root := modelsRoot(t)
-	path := filepath.Join(root, "library", "Code Examples", "Extensions Examples", "sound", "Pianoroll.nlogox")
+	path := filepath.Join(root, "gnl", "Code Examples", "Extensions Examples", "sound", "Pianoroll.nlogox")
 	res := Check(path, Options{Timeout: 20 * time.Second, Ticks: 3, Seed: 1})
 	if !res.CompileOK {
 		t.Fatalf("stage %s: %s", res.Stage, res.Error)

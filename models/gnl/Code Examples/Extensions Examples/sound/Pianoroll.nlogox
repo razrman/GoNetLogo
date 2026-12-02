@@ -803,6 +803,6 @@ The view updates on ticks, so each `go` is one frame. Notes are scheduled from `
 
 ## RELATED MODELS
 
-Beatbox, in this folder, is a drum machine on the same sound extension.
+This file is a GoNetLogo model under `models/gnl`. The upstream Models Library in `models/library` is unchanged. Beatbox, in this same folder, is a drum machine on the same sound extension.
 ]]></info>
 </model>

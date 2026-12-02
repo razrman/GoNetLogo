@@ -24,6 +24,7 @@ GoNetLogo models live under `gnl/` so `library/` can stay byte-for-byte upstream
 | Path | What it is |
 | --- | --- |
 | `gnl/Code Examples/Extensions Examples/sound/Beatbox.nlogox` | Stock Beatbox plus the funk1, reggae1, bossa1, boombap1, shuffle1, and disco1 beats, and the chooser entries that load them. |
+| `gnl/Code Examples/Extensions Examples/sound/Pianoroll.nlogox` | Falling-note MIDI player. It is a GoNetLogo model, not part of the upstream library. |
 | `gnl/gonetlogotest/Bitmap Example.nlogox` | Bitmap extension example. `swatch.png` sits beside it. |
 | `gnl/gonetlogotest/Kelly Criterion.nlogox` | Kelly betting model. |
 
