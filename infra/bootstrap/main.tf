@@ -307,9 +307,9 @@ data "aws_iam_policy_document" "deploy" {
   }
 
   statement {
-    sid       = "PassExecutionRole"
-    effect    = "Allow"
-    actions   = ["iam:PassRole"]
+    sid     = "PassExecutionRole"
+    effect  = "Allow"
+    actions = ["iam:PassRole"]
     resources = [
       "arn:aws:iam::${var.account_id}:role/gonetlogo-ecs-execution",
       "arn:aws:iam::${var.account_id}:role/gonetlogo-ecs-task",
