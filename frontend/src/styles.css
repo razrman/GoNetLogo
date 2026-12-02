@@ -1082,6 +1082,14 @@ canvas.world,
   background: white;
   border-radius: 8px;
   padding: 7px 8px;
+  max-width: 100%;
+}
+
+/* A chooser can hold a whole folder of MIDI files. The closed control
+   stays one line; the open menu scrolls. */
+.widget.chooser select {
+  width: 100%;
+  overflow-y: auto;
 }
 
 .output-panel {

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +57,19 @@ func TestRobbyCompiles(t *testing.T) {
 }
 
 func TestPianorollRuns(t *testing.T) {
+	// setup fills the file menu from the folder manifest. Point that fetch
+	// at a local server so the checker does not wait on the public CDN.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/assets/pianorolls/manifest.json" {
+			_, _ = w.Write([]byte(`{"files":["short.mid"]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
 	root := modelsRoot(t)
 	path := filepath.Join(root, "library", "Code Examples", "Extensions Examples", "sound", "Pianoroll.nlogox")
 	res := Check(path, Options{Timeout: 20 * time.Second, Ticks: 3, Seed: 1})

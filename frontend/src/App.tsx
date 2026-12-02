@@ -2333,7 +2333,7 @@ function WidgetView({
           onChange={(e) => onChooser(Number(e.target.value))}
         >
           {(widget.choices ?? []).map((choice, i) => (
-            <option key={choice} value={i}>{choice}</option>
+            <option key={i} value={i}>{choice}</option>
           ))}
         </select>
       </div>

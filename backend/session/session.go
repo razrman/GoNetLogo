@@ -2055,8 +2055,23 @@ func (s *Session) SetSwitch(index int, on bool) error {
 }
 
 // SetChooser selects a chooser row and copies that value into the global.
+// If the model registered on-chooser for this variable, that command runs
+// after the global changes, so a folder menu can refill a file menu.
+// The session lock and the world lock are never held together here: a
+// running button holds the world lock and takes the session lock only
+// after it lets the world lock go.
 func (s *Session) SetChooser(index, current int) error {
-	return s.editWidget(index, "chooser", func(w *nl.Widget) (*widgetGlobal, error) {
+	s.mu.Lock()
+	vm := s.vm
+	variable := ""
+	if s.model != nil && index >= 0 && index < len(s.model.Widgets) {
+		variable = s.model.Widgets[index].Variable
+	}
+	s.mu.Unlock()
+	if vm != nil {
+		s.applyChooserOverlay(s.copyChooserOverlay(vm))
+	}
+	if err := s.editWidget(index, "chooser", func(w *nl.Widget) (*widgetGlobal, error) {
 		if current < 0 || current >= len(w.Choices) {
 			return nil, fmt.Errorf("chooser %s has no choice %d", w.Display, current)
 		}
@@ -2065,7 +2080,89 @@ func (s *Session) SetChooser(index, current int) error {
 			return nil, nil
 		}
 		return &widgetGlobal{name: w.Variable, value: w.Choices[current]}, nil
-	})
+	}); err != nil {
+		return err
+	}
+	if vm != nil && variable != "" {
+		vm.DoLocked(func() { vm.NoteChooserPick(variable, current) })
+		var proc string
+		var hooked bool
+		vm.DoLocked(func() { proc, hooked = vm.ChooserHook(variable) })
+		if hooked {
+			if _, callErr := vm.Call(proc); callErr != nil {
+				s.mu.Lock()
+				s.appendLogLocked(variable + ": " + callErr.Error())
+				s.mu.Unlock()
+			}
+		}
+	}
+	s.publishChoosers(vm)
+	return nil
+}
+
+// publishChoosers copies runtime dropdown lists onto the widgets and
+// sends a frame. vm may be nil.
+func (s *Session) publishChoosers(vm *nl.VM) {
+	if vm != nil {
+		s.applyChooserOverlay(s.copyChooserOverlay(vm))
+	}
+	s.mu.Lock()
+	s.broadcastLocked()
+	s.mu.Unlock()
+}
+
+// copyChooserOverlay reads set-chooser-items under the world lock only.
+func (s *Session) copyChooserOverlay(vm *nl.VM) map[string]nl.ChooserList {
+	if vm == nil {
+		return nil
+	}
+	var overs map[string]nl.ChooserList
+	vm.DoLocked(func() { overs = vm.ChooserOverlays() })
+	return overs
+}
+
+// applyChooserOverlay writes a copied dropdown list under the session lock only.
+func (s *Session) applyChooserOverlay(overs map[string]nl.ChooserList) {
+	if len(overs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	s.applyChooserOverlayLocked(overs)
+	s.mu.Unlock()
+}
+
+// overlayChoosersLocked copies set-chooser-items onto the widget structs.
+// The caller already holds both the session lock and the world lock,
+// which is how a published frame is built.
+func (s *Session) overlayChoosersLocked() {
+	if s.vm == nil || s.model == nil {
+		return
+	}
+	s.applyChooserOverlayLocked(s.vm.ChooserOverlays())
+}
+
+func (s *Session) applyChooserOverlayLocked(overs map[string]nl.ChooserList) {
+	if s.model == nil || len(overs) == 0 {
+		return
+	}
+	for i := range s.model.Widgets {
+		w := &s.model.Widgets[i]
+		if w.Kind != "chooser" {
+			continue
+		}
+		o, ok := overs[strings.ToLower(w.Variable)]
+		if !ok || len(o.Items) == 0 {
+			continue
+		}
+		choices := make([]nl.Value, len(o.Items))
+		for j, item := range o.Items {
+			choices[j] = nl.Str(item)
+		}
+		w.Choices = choices
+		if o.Current >= 0 && o.Current < len(choices) {
+			w.Current = o.Current
+		}
+	}
 }
 
 // SetInput updates an input box. Number and color inputs become globals of that type.
@@ -2655,6 +2752,7 @@ func (s *Session) widgetsLocked() []model.Widget {
 	if s.model == nil {
 		return []model.Widget{}
 	}
+	s.overlayChoosersLocked()
 	started := s.vm != nil && s.vm.World != nil && s.vm.World.TicksStarted()
 	out := make([]model.Widget, 0, len(s.model.Widgets))
 	for i, w := range s.model.Widgets {
@@ -2680,8 +2778,7 @@ func (s *Session) widgetsLocked() []model.Widget {
 		switch w.Kind {
 		case "slider":
 			min, max, value, step := w.Min, w.Max, w.Value, w.Step
-			// A model can set the slider's global. Show that value, so a
-			// clamp of file-index is what the knob displays.
+			// A model can set the slider's global. Show that value on the knob.
 			if s.vm != nil && s.vm.World != nil && w.Variable != "" {
 				if g, ok := s.vm.World.Global(w.Variable); ok && g.K == nl.KindNum {
 					value = g.N

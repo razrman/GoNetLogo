@@ -2,8 +2,10 @@ package nl
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -21,16 +23,19 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
 	))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/assets/roll.mid" {
+		switch r.URL.Path {
+		case "/assets/pianorolls/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["roll.mid"]}`))
+		case "/assets/pianorolls/roll.mid":
+			_, _ = w.Write(body)
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		_, _ = w.Write(body)
 	}))
 	defer srv.Close()
-	t.Setenv("GONETLOGO_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
 	t.Setenv("VITE_MIDI_BASE", "")
-	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", srv.Listener.Addr().String())
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
 	model := loadModel(t, "library/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
 	vm, err := model.NewVM(1)
 	if err != nil {
@@ -39,7 +44,7 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	if stopped, err := vm.Call("setup"); err != nil || stopped {
 		t.Fatalf("setup stopped=%v err=%v", stopped, err)
 	}
-	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/roll.mid")); err != nil {
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/pianorolls/roll.mid")); err != nil {
 		t.Fatalf("load-path: %v", err)
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "note-count")); got != "3" {
@@ -112,14 +117,27 @@ end
 }
 
 func TestPianorollFolderSwitch(t *testing.T) {
+	note := midiFile(0, 480, midiTrack(
+		midiEv{0, []byte{0x90, 60, 80}},
+		midiEv{480, []byte{0x80, 60, 0}},
+		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+	))
+	rolls := []string{"Dusty.mid", "Dardanella - R23-8.mid"}
+	files := make([]string, 209)
+	files[0] = "Silver.mid"
+	for i := 1; i < len(files); i++ {
+		files[i] = "roll-" + strconv.Itoa(i) + ".mid"
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/assets/pianorolls/manifest.json":
-			_, _ = w.Write([]byte(`{"files":["Dusty.mid","Dardanella - R23-8.mid"]}`))
+			_, _ = w.Write(manifestJSON(rolls))
 		case "/assets/midifiles/manifest.json":
-			_, _ = w.Write([]byte(`{"files":["Silver.mid","N64.mid","Third.mid","Fourth.mid"]}`))
+			_, _ = w.Write(manifestJSON(files))
+		case "/assets/pianorolls/Dusty.mid", "/assets/midifiles/Silver.mid":
+			_, _ = w.Write(note)
 		default:
-			w.WriteHeader(http.StatusForbidden)
+			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
@@ -135,59 +153,104 @@ func TestPianorollFolderSwitch(t *testing.T) {
 	if _, err := vm.Call("setup"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := vm.ExecuteLine("set file-index 80"); err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Dusty.mid" {
+	if got := strings.TrimSpace(mustEval(t, vm, "song-file")); got != "Dusty.mid" {
 		t.Fatalf("first pianoroll %q", got)
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "file-index")); got != "0" {
-		t.Fatalf("index reset %s", got)
+	if got := strings.TrimSpace(mustEval(t, vm, "loaded?")); got != "true" {
+		t.Fatalf("loaded %s output %q", got, vm.Output())
 	}
-	if _, err := vm.ExecuteLine("set file-index 1"); err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Dardanella - R23-8.mid" {
-		t.Fatalf("second pianoroll %q", got)
+	over := vm.ChooserOverlays()["song-file"]
+	if len(over.Items) != 2 || over.Items[0] != "Dusty.mid" || over.Current != 0 {
+		t.Fatalf("pianoroll menu %+v", over)
 	}
 	if _, err := vm.ExecuteLine(`set folder "midifiles"`); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Silver.mid" {
-		t.Fatalf("midifile after switch %q", got)
-	}
-	if got := strings.TrimSpace(mustEval(t, vm, "file-index")); got != "0" {
-		t.Fatalf("index after switch %s", got)
-	}
-	if _, err := vm.ExecuteLine(`set file-name "Dusty.mid"`); err != nil {
+	if _, err := vm.Call("choose-folder"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Dusty.mid is not in midifiles" {
-		t.Fatalf("monitor %q", got)
+	if got := strings.TrimSpace(mustEval(t, vm, "song-file")); got != "Silver.mid" {
+		t.Fatalf("file after folder change %q output %q", got, vm.Output())
 	}
-	if _, err := vm.Call("load-song"); err != nil {
+	over = vm.ChooserOverlays()["song-file"]
+	if len(over.Items) != 209 || over.Items[0] != "Silver.mid" || over.Items[208] != "roll-208.mid" || over.Current != 0 {
+		t.Fatalf("midifile menu len %d first %q last %q current %d", len(over.Items), first(over.Items), last(over.Items), over.Current)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "loaded?")); got != "true" {
+		t.Fatalf("loaded after switch %s", got)
+	}
+}
+
+func TestPianorollStopsAtEnd(t *testing.T) {
+	body := midiFile(0, 480, midiTrack(
+		midiEv{0, []byte{0x90, 60, 80}},
+		midiEv{480, []byte{0x80, 60, 0}},
+		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+	))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/pianorolls/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["short.mid"]}`))
+		case "/assets/pianorolls/short.mid":
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+
+	model := loadModel(t, "library/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	if stopped, err := vm.Call("setup"); err != nil || stopped {
+		t.Fatalf("setup stopped=%v err=%v", stopped, err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "song-end")); got != "0.5" {
+		t.Fatalf("song-end %s", got)
+	}
+	if _, err := vm.ExecuteLine("set song-time song-end"); err != nil {
 		t.Fatal(err)
 	}
-	if out := strings.Join(vm.Output(), "\n"); !strings.Contains(out, "Dusty.mid is not in midifiles") {
-		t.Fatalf("load output %q", vm.Output())
-	}
-	if got := strings.TrimSpace(mustEval(t, vm, "loaded?")); got != "false" {
-		t.Fatalf("loaded %s", got)
-	}
-	if _, err := vm.ExecuteLine(`set file-name ""`); err != nil {
+	if _, err := vm.ExecuteLine("set playing? true"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := vm.ExecuteLine("set file-index 10"); err != nil {
+	if _, err := vm.ExecuteLine("set restart? false"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := vm.Call("list-files"); err != nil {
+	if _, err := vm.ExecuteLine("set at-end? false"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "file-index")); got != "3" {
-		t.Fatalf("clamped index %s", got)
+	stopped, err := vm.Call("go")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Fourth.mid" {
-		t.Fatalf("clamped name %q", got)
+	if !stopped {
+		t.Fatal("go at the end of the roll did not stop")
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "at-end?")); got != "true" {
+		t.Fatalf("at-end? %s", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "playing?")); got != "false" {
+		t.Fatalf("playing? %s", got)
+	}
+	stopped, err = vm.Call("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stopped {
+		t.Fatal("play after the end stopped instead of restarting")
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "at-end?")); got != "false" {
+		t.Fatalf("at-end? after restart %s", got)
+	}
+	songTime := strings.TrimSpace(mustEval(t, vm, "song-time"))
+	if songTime != "0" {
+		t.Fatalf("song-time after restart %s", songTime)
 	}
 }
 
@@ -248,6 +311,28 @@ func midiTrack(events ...midiEv) []byte {
 	binary.BigEndian.PutUint32(n[:], uint32(len(body)))
 	out = append(out, n[:]...)
 	return append(out, body...)
+}
+
+func manifestJSON(files []string) []byte {
+	body, err := json.Marshal(map[string][]string{"files": files})
+	if err != nil {
+		panic(err)
+	}
+	return body
+}
+
+func first(items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	return items[0]
+}
+
+func last(items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	return items[len(items)-1]
 }
 
 func midiVLQ(n int) []byte {

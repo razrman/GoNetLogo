@@ -107,6 +107,16 @@ func (vm *VM) primCmd(name string, args []Value, pos Pos) error {
 		vm.clearOutput()
 		vm.clearAllPlots()
 		vm.sweepDeadEveryTimers()
+	case "set-chooser-items":
+		if args[0].K != KindString {
+			return fmt.Errorf("set-chooser-items expected a chooser name, got %s", args[0].TypeName())
+		}
+		return vm.setChooserItems(args[0].S, args[1])
+	case "on-chooser":
+		if args[0].K != KindString || args[1].K != KindString {
+			return fmt.Errorf("on-chooser expected a chooser name and a procedure name")
+		}
+		return vm.onChooser(args[0].S, args[1].S)
 	case "clear-turtles", "ct":
 		vm.requireObserver(pos, "clear-turtles")
 		w.ClearTurtles()
