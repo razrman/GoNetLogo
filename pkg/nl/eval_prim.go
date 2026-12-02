@@ -910,7 +910,14 @@ func layoutTurtles(agents Value, cmd string) ([]*Turtle, error) {
 func (vm *VM) layoutCircle(agents, radius Value) error {
 	var live []Agent
 	if agents.K == KindAgentset && agents.Set != nil {
-		live = agents.Set.Alive()
+		// An agentset is in random order, and a new order each time it
+		// is walked. A list, such as sort of turtles, keeps its order.
+		// Who order is stable, so a circle of who numbers never changes
+		// and Planarity's while [solved?] [ scramble ] does not end.
+		if vm.World == nil {
+			return fmt.Errorf("layout-circle found no world")
+		}
+		live = vm.World.shuffledLive(agents.Set)
 	} else if agents.K == KindList {
 		// sort of an agentset is a list. NetLogo's layout-circle accepts
 		// that list, and several Models Library files pass it.
