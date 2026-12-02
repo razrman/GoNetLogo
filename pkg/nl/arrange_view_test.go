@@ -57,62 +57,67 @@ func TestWriteXMLWidgetsKeepsAViewThatIsNotFirst(t *testing.T) {
 }
 
 func TestLibraryModelsKeepALateView(t *testing.T) {
-	root := filepath.Join("..", "..", "models", "library")
 	var late int
 	kelly := false
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".nlogox", ".nlogox3d":
-		default:
-			return nil
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		text := string(raw)
-		viewAt := strings.Index(strings.ToLower(text), "<view")
-		if viewAt < 0 {
-			return nil
-		}
-		widgetAt := indexAnyFold(text, []string{"<button", "<slider", "<switch", "<monitor", "<chooser", "<input", "<note", "<plot", "<output"})
-		if widgetAt < 0 || viewAt < widgetAt {
-			return nil
-		}
-		late++
-		m, err := ParseModel(filepath.Base(path), text)
-		if err != nil {
-			t.Errorf("%s: parse: %v", path, err)
-			return nil
-		}
-		from := make([]int, len(m.Widgets))
-		for i := range from {
-			from[i] = i
-		}
-		next, err := WriteWidgets(text, m.View, m.Widgets, from)
-		if err != nil {
-			if strings.Contains(err.Error(), "no view") || strings.Contains(path, "Kelly Criterion") {
-				t.Errorf("%s: write: %v", path, err)
+	var err error
+	for _, root := range []string{
+		filepath.Join("..", "..", "models", "library"),
+		filepath.Join("..", "..", "models", "gnl"),
+	} {
+		err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			switch strings.ToLower(filepath.Ext(path)) {
+			case ".nlogox", ".nlogox3d":
+			default:
+				return nil
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			text := string(raw)
+			viewAt := strings.Index(strings.ToLower(text), "<view")
+			if viewAt < 0 {
+				return nil
+			}
+			widgetAt := indexAnyFold(text, []string{"<button", "<slider", "<switch", "<monitor", "<chooser", "<input", "<note", "<plot", "<output"})
+			if widgetAt < 0 || viewAt < widgetAt {
+				return nil
+			}
+			late++
+			m, err := ParseModel(filepath.Base(path), text)
+			if err != nil {
+				t.Errorf("%s: parse: %v", path, err)
+				return nil
+			}
+			from := make([]int, len(m.Widgets))
+			for i := range from {
+				from[i] = i
+			}
+			next, err := WriteWidgets(text, m.View, m.Widgets, from)
+			if err != nil {
+				if strings.Contains(err.Error(), "no view") || strings.Contains(path, "Kelly Criterion") {
+					t.Errorf("%s: write: %v", path, err)
+				}
+				return nil
+			}
+			if !strings.Contains(strings.ToLower(next), "<view") {
+				t.Errorf("%s: arrange removed the view", path)
+				return nil
+			}
+			if _, err := RewriteViewGeometry(next, m.View); err != nil {
+				t.Errorf("%s: geometry: %v", path, err)
+			}
+			if strings.Contains(path, "Kelly Criterion") {
+				kelly = true
 			}
 			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.Contains(strings.ToLower(next), "<view") {
-			t.Errorf("%s: arrange removed the view", path)
-			return nil
-		}
-		if _, err := RewriteViewGeometry(next, m.View); err != nil {
-			t.Errorf("%s: geometry: %v", path, err)
-		}
-		if strings.Contains(path, "Kelly Criterion") {
-			kelly = true
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	if late == 0 {
 		t.Fatal("no library model has a view after another widget")

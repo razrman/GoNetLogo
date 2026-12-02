@@ -58,12 +58,12 @@ func TestOpenDirOverrideAndFallback(t *testing.T) {
 	if !ok {
 		t.Fatal("OpenDir not found")
 	}
-	want, err := filepath.EvalSymlinks(lib)
+	want, err := filepath.EvalSymlinks(modelsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != filepath.Clean(want) {
-		t.Fatalf("OpenDir = %s, want library %s", got, want)
+		t.Fatalf("OpenDir = %s, want models root %s", got, want)
 	}
 
 	custom := t.TempDir()
@@ -85,12 +85,12 @@ func TestOpenDirOverrideAndFallback(t *testing.T) {
 	if !ok {
 		t.Fatal("missing override should fall back")
 	}
-	want, err = filepath.EvalSymlinks(lib)
+	want, err = filepath.EvalSymlinks(modelsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != filepath.Clean(want) {
-		t.Fatalf("fallback = %s, want %s", got, want)
+		t.Fatalf("fallback = %s, want models root %s", got, want)
 	}
 }
 

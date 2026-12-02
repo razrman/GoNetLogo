@@ -289,7 +289,7 @@ func TestListFolderLibraryAndTraversal(t *testing.T) {
 	}
 
 	open, ok := OpenPath()
-	if !ok || open != "library" {
+	if !ok || open != "" {
 		t.Fatalf("OpenPath %q ok %v", open, ok)
 	}
 	root, err := ListFolder("")

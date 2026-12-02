@@ -8,10 +8,8 @@ import {
   Frames,
   Go,
   LibraryQuery,
-  LoadModel,
   LoadModelFile,
   LoadModelSource,
-  ModelsQuery,
   client,
   PressButton,
   RunCommand,
@@ -36,7 +34,6 @@ import {
   Stop,
   WorldSettingsQuery,
   hasProcedure,
-  isDisconnectError,
   onConnection,
   reportDisconnect,
   type LibraryEntry,
@@ -70,7 +67,6 @@ import {
 import { InfoView } from './InfoTab'
 import { LibraryBrowser } from './LibraryBrowser'
 import { parentFolder, readLastModelPath, writeLastModelPath } from './libraryMemory'
-import { modelLabel, modelOptions, modelSelectValue } from './modelList'
 import { readSeedOverride, rngSeedError, rngSeedForApply, seedControlState, writeSeedOverride } from './rngSeed'
 import { BoundInspector, ViewInput } from './Inspector'
 import { PopoutRoot, PopoutSlot } from './PopoutView'
@@ -83,7 +79,6 @@ import { GridControl, InterfaceCanvas, LayoutToggle } from './InterfaceCanvas'
 import { arrangeWidgetDocument, geometryUsable, layoutForModel, layoutPaneWidth, readGridSpacing, readLayoutChoice, resolveLayout, snapWidgetYAML, writeGridSpacing, writeLayoutChoice, type GridSpacing, type LayoutChoice } from './interfaceLayout'
 
 type CreateResult = { createSession: SessionInfo }
-type LoadResult = { loadModel: SessionInfo }
 type FileResult = { loadModelFile: SessionInfo }
 type SourceResult = { loadModelSource: SessionInfo }
 type LibraryResult = { library: LibraryListing }
@@ -106,9 +101,7 @@ type DynamicsDtResult = {
 type CommandResult = { runCommand: { ok: boolean; output: string | null; error: string | null } }
 
 export function App() {
-  const [models] = useQuery<{ models: string[] }>({ query: ModelsQuery })
   const [, createSession] = useMutation<CreateResult>(CreateSession)
-  const [, loadModel] = useMutation<LoadResult>(LoadModel)
   const [, loadModelFile] = useMutation<FileResult>(LoadModelFile)
   const [, loadModelSource] = useMutation<SourceResult>(LoadModelSource)
   const [, setCodeMut] = useMutation<CodeResult>(SetCode)
@@ -206,9 +199,6 @@ export function App() {
   }, [modelTitle])
 
   useEffect(() => onConnection(setOnline), [])
-  useEffect(() => {
-    if (models.error) reportDisconnect(models.error.message)
-  }, [models.error])
 
   const [settingsQ] = useQuery<{ worldSettings: WorldView }>({
     query: WorldSettingsQuery,
@@ -414,35 +404,6 @@ export function App() {
   useEffect(() => {
     if (tab === 'dynamics' && !hasSystemDynamics(dynamics)) setTab('interface')
   }, [tab, dynamics])
-
-  async function onModel(name: string) {
-    if (!sessionId || name === modelName) return
-    setBanner(null)
-    const res = await loadModel({ id: sessionId, model: name })
-    if (res.error || !res.data) {
-      const message = res.error?.message ?? 'Could not load that model'
-      if (!reportDisconnect(message)) setBanner(message)
-      return
-    }
-    const info = res.data.loadModel
-    setModelName(info.modelName)
-    appliedCode.current = info.code
-    setCode(info.code)
-    setWidgetText(info.widgetText ?? '')
-    widgetDirty.current = false
-    setWidgetDraft('')
-    setWidgetError(null)
-    setInfo(info.info ?? '')
-    setModelDir(info.modelDir ?? null)
-    setNotes(info.notes ?? [])
-    setProcedures(info.procedures ?? [])
-    rememberDynamics(info.dynamics ?? null)
-    setCompileError(null)
-    setActive(null)
-    resetPlots()
-    await arrangeLoaded3D(sessionId, info.world?.threeD === true)
-    await autoSetup(sessionId, info.procedures)
-  }
 
   async function onSetup() {
     if (!sessionId || !hasProcedure(procedures, 'setup')) return
@@ -956,8 +917,6 @@ export function App() {
   }, [])
 
   const widgets = frame?.widgets ?? []
-  const libraryNames = models.data?.models ?? []
-  const menuModels = modelOptions(libraryNames, modelName)
   const goWidget = widgets.find((w) => w.kind === 'button' && w.display.toLowerCase() === 'go')
   const running = frame?.running ?? false
   const showDynamics = hasSystemDynamics(dynamics)
@@ -1120,23 +1079,6 @@ export function App() {
             <strong>GoNetLogo</strong>
             <span>GraphQL client</span>
           </div>
-          <label className="model-pick">
-            <span>Models</span>
-            <select
-              className="model"
-              aria-label="Models"
-              value={modelSelectValue(menuModels, modelName)}
-              disabled={!sessionId || menuModels.length === 0}
-              onChange={(e) => void onModel(e.target.value)}
-            >
-            {menuModels.length === 0 && <option value="">Loading models…</option>}
-            {menuModels.map((name) => (
-              <option key={name} value={name}>
-                {modelLabel(name)}
-              </option>
-            ))}
-            </select>
-          </label>
           <button
             className="open-model"
             type="button"
@@ -1243,9 +1185,6 @@ export function App() {
         <div className="banner reconnect" role="status">
           Server disconnected. Reconnecting…
         </div>
-      )}
-      {online && models.error && !isDisconnectError(models.error.message) && (
-        <div className="banner">{models.error.message}</div>
       )}
       {online && banner && <div className="banner">{banner}</div>}
       {compileError && (

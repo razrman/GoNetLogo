@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -57,62 +56,6 @@ type Store struct {
 // NewStore starts an empty store with the default grace period and idle sweep.
 func NewStore() *Store {
 	return NewStoreWith(DefaultLifecycle())
-}
-
-// featuredModelDir is listed in the opening model menu, ahead of the
-// embedded demos. Every model file in the folder is included.
-const featuredModelDir = "library/gonetlogotest"
-
-// Models lists every model in library/gonetlogotest, then the embedded
-// demos. A featured entry is a path relative to the models directory,
-// which LoadModel opens from disk.
-func (st *Store) Models() ([]string, error) {
-	entries, err := fs.ReadDir(models.FS, ".")
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if strings.HasSuffix(name, ".nlogo") || strings.HasSuffix(name, ".nlogox") {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	featured, err := featuredModels()
-	if err != nil {
-		return nil, err
-	}
-	return append(featured, names...), nil
-}
-
-// featuredModels lists model files in library/gonetlogotest. A missing
-// folder leaves the menu as the embedded demos only.
-func featuredModels() ([]string, error) {
-	root, err := ModelsDir()
-	if err != nil {
-		return nil, nil
-	}
-	dir := filepath.Join(root, filepath.FromSlash(featuredModelDir))
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var names []string
-	for _, entry := range entries {
-		if entry.IsDir() || !isLibraryModel(entry.Name()) {
-			continue
-		}
-		names = append(names, featuredModelDir+"/"+entry.Name())
-	}
-	sort.Strings(names)
-	return names, nil
 }
 
 // ErrTooManySessions is returned by Create when the store is already at
@@ -1153,13 +1096,10 @@ func (s *Session) compileButtonsLocked() {
 	}
 }
 
-// LoadModel replaces the program with an embedded demo, or with a model
-// path from the opening menu, and rebuilds the world.
+// LoadModel replaces the program with an embedded demo and rebuilds the world.
+// It reads the embedded file set only. A library or gnl path is opened with
+// LoadModelFile.
 func (s *Session) LoadModel(modelName string) error {
-	slash := strings.ReplaceAll(strings.TrimSpace(modelName), "\\", "/")
-	if strings.HasPrefix(slash, featuredModelDir+"/") {
-		return s.LoadModelFile(slash)
-	}
 	name, content, err := readModel(modelName)
 	if err != nil {
 		slog.Warn("model load failed", "session", s.id, "model", modelName, "err", err)

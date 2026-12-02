@@ -33,24 +33,7 @@ func newClient(t *testing.T) *client.Client {
 	return client.New(h)
 }
 
-func TestModelsIncludeFire(t *testing.T) {
-	c := newClient(t)
-	var resp struct {
-		Models []string
-	}
-	c.MustPost(`query { models }`, &resp)
-	found := false
-	for _, name := range resp.Models {
-		if name == "fire.nlogo" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("models = %v, want fire.nlogo", resp.Models)
-	}
-}
-
-func TestLibraryStartsInLibraryFolder(t *testing.T) {
+func TestLibraryRootListsBothCollections(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MODELS_DIR", dir)
 	t.Setenv("GONETLOGO_MODELS_DIR", "")
@@ -59,6 +42,13 @@ func TestLibraryStartsInLibraryFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(sample, "Fire.nlogox"), []byte("<model></model>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gnl := filepath.Join(dir, "gnl", "gonetlogotest")
+	if err := os.MkdirAll(gnl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gnl, "Bitmap Example.nlogox"), []byte("<model></model>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := newClient(t)
@@ -75,6 +65,16 @@ func TestLibraryStartsInLibraryFolder(t *testing.T) {
 		}
 	}
 	c.MustPost(`query { library { path parent available entries { name path directory } } }`, &listed)
+	if !listed.Library.Available || listed.Library.Path != "" || listed.Library.Parent != nil {
+		t.Fatalf("root %+v", listed.Library)
+	}
+	if len(listed.Library.Entries) != 2 ||
+		listed.Library.Entries[0].Name != "library" || listed.Library.Entries[0].Path != "library" || !listed.Library.Entries[0].Directory ||
+		listed.Library.Entries[1].Name != "gnl" || listed.Library.Entries[1].Path != "gnl" || !listed.Library.Entries[1].Directory {
+		t.Fatalf("entries %+v", listed.Library.Entries)
+	}
+
+	c.MustPost(`query($path: String) { library(path: $path) { path parent available entries { name path directory } } }`, &listed, client.Var("path", "library"))
 	if !listed.Library.Available || listed.Library.Path != "library" {
 		t.Fatalf("library %+v", listed.Library)
 	}
@@ -88,43 +88,17 @@ func TestLibraryStartsInLibraryFolder(t *testing.T) {
 		t.Fatalf("entry path %q", listed.Library.Entries[0].Path)
 	}
 
-	var rootList struct {
-		Library struct {
-			Path    string
-			Parent  *string
-			Entries []struct{ Name string }
-		}
+	c.MustPost(`query($path: String) { library(path: $path) { path parent available entries { name path directory } } }`, &listed, client.Var("path", "gnl/gonetlogotest"))
+	if listed.Library.Path != "gnl/gonetlogotest" || listed.Library.Parent == nil || *listed.Library.Parent != "gnl" {
+		t.Fatalf("gnl %+v", listed.Library)
 	}
-	c.MustPost(`query($path: String) { library(path: $path) { path parent entries { name } } }`, &rootList, client.Var("path", ""))
-	if rootList.Library.Path != "" || rootList.Library.Parent != nil {
-		t.Fatalf("root %+v", rootList.Library)
-	}
-	found := false
-	for _, e := range rootList.Library.Entries {
-		if e.Name == "library" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("root entries %+v", rootList.Library.Entries)
+	if len(listed.Library.Entries) != 1 || listed.Library.Entries[0].Path != "gnl/gonetlogotest/Bitmap Example.nlogox" || listed.Library.Entries[0].Directory {
+		t.Fatalf("gnl entries %+v", listed.Library.Entries)
 	}
 }
 
-func TestRobbyIsListedAndLoads(t *testing.T) {
+func TestRobbyLoadsFromEmbeddedAndFile(t *testing.T) {
 	c := newClient(t)
-	var resp struct {
-		Models []string
-	}
-	c.MustPost(`query { models }`, &resp)
-	found := false
-	for _, name := range resp.Models {
-		if name == "Robby the Robot.nlogo" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("models = %v, want Robby the Robot.nlogo", resp.Models)
-	}
 	var created struct {
 		CreateSession struct{ ID, ModelName string }
 	}

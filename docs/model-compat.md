@@ -1,6 +1,6 @@
 # Models Library compatibility
 
-Headless check of every model under `models/library` plus `models/Robby the Robot.nlogo`, using GoNetLogo's own loader and compiler. The library snapshot is the one added in PR #25 (615 `.nlogox` / `.nlogox3d` files). The classic Robby file is a second copy of the library's Robby model, in the old `.nlogo` text format.
+Headless check of every model under `models/library` plus `models/Robby the Robot.nlogo`, using GoNetLogo's own loader and compiler. The library snapshot is the one added in PR #25 (615 `.nlogox` / `.nlogox3d` files), restored to the unmodified NetLogo Models Library at commit `bf0626a89358b48494066862843a91f36f2556cf`. GoNetLogo models, including the Beatbox copy with extra beats and the files that used to live in `library/gonetlogotest`, are under `models/gnl/` and are not part of this scan. The classic Robby file is a second copy of the library's Robby model, in the old `.nlogo` text format.
 
 Reproduce the run from the repo root:
 
