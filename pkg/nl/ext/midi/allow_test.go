@@ -124,6 +124,20 @@ func TestAllowedHostStillRefusesPlainHTTP(t *testing.T) {
 	}
 }
 
+func TestCDNMissingFileNamesTheFolder(t *testing.T) {
+	for _, code := range []int{http.StatusForbidden, http.StatusNotFound} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+		}))
+		p := makePolicy(DefaultBase, srv.Listener.Addr().String())
+		_, err := httpGet(srv.URL+"/assets/midifiles/Dusty.mid", 1024, p)
+		srv.Close()
+		if err == nil || err.Error() != "file not found on CDN: midifiles/Dusty.mid" {
+			t.Fatalf("status %d: %v", code, err)
+		}
+	}
+}
+
 func TestReadSourceRefusesFilePaths(t *testing.T) {
 	for _, src := range []string{"/etc/passwd", "../../secret.mid", `C:\Windows\win.ini`, "foo/bar.mid"} {
 		if _, err := readSource(nil, src); err == nil || !strings.Contains(err.Error(), "refusing file path") {

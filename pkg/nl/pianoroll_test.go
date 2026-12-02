@@ -111,6 +111,86 @@ end
 	}
 }
 
+func TestPianorollFolderSwitch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/pianorolls/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["Dusty.mid","Dardanella - R23-8.mid"]}`))
+		case "/assets/midifiles/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["Silver.mid","N64.mid","Third.mid","Fourth.mid"]}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+
+	model := loadModel(t, "library/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ExecuteLine("set file-index 80"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Dusty.mid" {
+		t.Fatalf("first pianoroll %q", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "file-index")); got != "0" {
+		t.Fatalf("index reset %s", got)
+	}
+	if _, err := vm.ExecuteLine("set file-index 1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Dardanella - R23-8.mid" {
+		t.Fatalf("second pianoroll %q", got)
+	}
+	if _, err := vm.ExecuteLine(`set folder "midifiles"`); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Silver.mid" {
+		t.Fatalf("midifile after switch %q", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "file-index")); got != "0" {
+		t.Fatalf("index after switch %s", got)
+	}
+	if _, err := vm.ExecuteLine(`set file-name "Dusty.mid"`); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Dusty.mid is not in midifiles" {
+		t.Fatalf("monitor %q", got)
+	}
+	if _, err := vm.Call("load-song"); err != nil {
+		t.Fatal(err)
+	}
+	if out := strings.Join(vm.Output(), "\n"); !strings.Contains(out, "Dusty.mid is not in midifiles") {
+		t.Fatalf("load output %q", vm.Output())
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "loaded?")); got != "false" {
+		t.Fatalf("loaded %s", got)
+	}
+	if _, err := vm.ExecuteLine(`set file-name ""`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ExecuteLine("set file-index 10"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("list-files"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "file-index")); got != "3" {
+		t.Fatalf("clamped index %s", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "shown-file")); got != "Fourth.mid" {
+		t.Fatalf("clamped name %q", got)
+	}
+}
+
 func TestMidiLoadRefusesUnsafeSources(t *testing.T) {
 	t.Setenv("GONETLOGO_MIDI_BASE", "")
 	t.Setenv("VITE_MIDI_BASE", "")

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -184,7 +185,7 @@ func httpGet(rawURL string, limit int, p fetchPolicy) ([]byte, error) {
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned %s", rawURL, res.Status)
+		return nil, fetchStatusError(rawURL, res.StatusCode, res.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
 	if err != nil {
@@ -194,6 +195,35 @@ func httpGet(rawURL string, limit int, p fetchPolicy) ([]byte, error) {
 		return nil, fmt.Errorf("%s is larger than %d bytes", rawURL, limit)
 	}
 	return body, nil
+}
+
+// fetchStatusError turns a missing object into a name the model can show.
+// A 403 from this CDN means the key is not there, which is what a folder
+// and file mismatch looks like.
+func fetchStatusError(rawURL string, code int, status string) error {
+	if code == http.StatusNotFound || code == http.StatusForbidden {
+		if folder, name, ok := cdnObject(rawURL); ok {
+			return fmt.Errorf("file not found on CDN: %s/%s", folder, name)
+		}
+	}
+	return fmt.Errorf("%s returned %s", rawURL, status)
+}
+
+func cdnObject(rawURL string) (folder, name string, ok bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", "", false
+	}
+	p := path.Clean("/" + strings.TrimLeft(u.Path, "/"))
+	rest := strings.TrimPrefix(p, assetsPrefix)
+	if rest == p {
+		return "", "", false
+	}
+	i := strings.IndexByte(rest, '/')
+	if i <= 0 || i >= len(rest)-1 {
+		return "", "", false
+	}
+	return rest[:i], rest[i+1:], true
 }
 
 // readSource loads MIDI bytes from an allowed URL or a bundled resource.

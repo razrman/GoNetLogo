@@ -24,6 +24,7 @@ globals [
   done-index
   next-due
   file-names
+  listed-folder
   note-count
   track-summary
 ]
@@ -47,6 +48,7 @@ to setup
   set song-programs []
   set spawned []
   set file-names []
+  set listed-folder ""
   set track-overrides n-values 32 ["from file"]
   set track-summary "(no song)"
   draw-keyboard
@@ -107,13 +109,56 @@ to rewind
 end
 
 to list-files
+  ;; A new folder starts at the first file. The same folder keeps the
+  ;; index, then clamps it to the list that just arrived.
+  let changed? not is-string? listed-folder or listed-folder != folder
   set file-names midi:files folder
+  set listed-folder folder
+  if changed? [ set file-index 0 ]
+  clamp-file-index
+end
+
+to clamp-file-index
+  if not is-list? file-names or empty? file-names [
+    set file-index 0
+    stop
+  ]
+  let i round file-index
+  if i < 0 [ set i 0 ]
+  if i >= length file-names [ set i length file-names - 1 ]
+  set file-index i
+end
+
+to ensure-file-list
+  if not is-list? file-names or empty? file-names or listed-folder != folder [
+    list-files
+  ]
+  clamp-file-index
+end
+
+to-report typed-name
+  if is-string? file-name and length file-name > 0 [ report file-name ]
+  report ""
 end
 
 to load-song
   sound:stop-music
+  ensure-file-list
+  let name typed-name
+  ifelse name != "" [
+    if not member? name file-names [
+      print (word name " is not in " folder)
+      stop
+    ]
+  ] [
+    if not is-list? file-names or empty? file-names [
+      print (word "no files in " folder)
+      stop
+    ]
+    set name item (round file-index) file-names
+  ]
   carefully [
-    set song midi:load midi:file-url folder shown-file
+    set song midi:load midi:file-url folder name
     install-song
   ] [
     print error-message
@@ -286,13 +331,15 @@ to draw-keyboard
 end
 
 to-report shown-file
-  if is-list? file-names and length file-names > 0 [
-    let i round file-index
-    if i < 0 [ set i 0 ]
-    if i >= length file-names [ set i length file-names - 1 ]
-    report item i file-names
+  ensure-file-list
+  let typed typed-name
+  if typed != "" [
+    ifelse member? typed file-names
+      [ report typed ]
+      [ report (word typed " is not in " folder) ]
   ]
-  report file-name
+  if not is-list? file-names or empty? file-names [ report "" ]
+  report item (round file-index) file-names
 end
 
 to-report note-end [i]
@@ -358,7 +405,7 @@ end
     </chooser>
     <slider x="8" step="1.0" y="158" max="400.0" width="338" display="file number" height="48" min="0.0" direction="Horizontal" default="0.0" variable="file-index"></slider>
     <monitor x="8" precision="0" y="210" height="40" fontSize="11" width="338" display="file">shown-file</monitor>
-    <input x="8" multiline="false" y="256" height="48" variable="file-name" type="string" width="338">Dusty.mid</input>
+    <input x="8" multiline="false" y="256" height="48" variable="file-name" type="string" width="338"></input>
     <slider x="8" step="0.05" y="312" max="2.0" width="338" display="tempo scale" height="48" min="0.25" direction="Horizontal" default="1.0" variable="tempo-scale"></slider>
     <slider x="8" step="1.0" y="364" max="127.0" width="338" display="volume" height="48" min="0.0" direction="Horizontal" default="100.0" variable="volume"></slider>
     <slider x="8" step="0.5" y="416" max="16.0" width="338" display="look ahead (seconds)" height="48" min="2.0" direction="Horizontal" default="6.0" variable="look-ahead"></slider>
@@ -654,7 +701,7 @@ The instrument chooser says "from file" unless you pick a General MIDI instrumen
 
 ## HOW TO USE IT
 
-Press setup. Choose pianorolls or midifiles, then list files. The file slider walks the manifest, and the file monitor shows the name. You can also type a name into file-name. Press load, then play.
+Press setup. Choose pianorolls or midifiles. The file list reloads when the folder changes, and the file monitor shows the name at the file-number slider. Type a name into file-name only to override that choice. A name from the other folder is reported instead of fetched. Press load, then play.
 
 Play is a forever button. Press it again to stop the loop, or press pause to silence the notes and stop the loop. Rewind returns to the start. Tempo scale speeds the song up or slows it down. Volume scales MIDI velocity. Look ahead is how many seconds of music are visible above the keys, which is also how fast the bars fall.
 

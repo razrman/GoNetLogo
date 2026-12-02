@@ -2680,6 +2680,13 @@ func (s *Session) widgetsLocked() []model.Widget {
 		switch w.Kind {
 		case "slider":
 			min, max, value, step := w.Min, w.Max, w.Value, w.Step
+			// A model can set the slider's global. Show that value, so a
+			// clamp of file-index is what the knob displays.
+			if s.vm != nil && s.vm.World != nil && w.Variable != "" {
+				if g, ok := s.vm.World.Global(w.Variable); ok && g.K == nl.KindNum {
+					value = g.N
+				}
+			}
 			item.Min, item.Max, item.Value, item.Step = &min, &max, &value, &step
 			if w.Units != "" {
 				u := w.Units
