@@ -22,6 +22,7 @@ function memory(): KeyValueStore {
 
 test('parent folder of a nested model is the directory to reopen', () => {
   assert.equal(parentFolder('library/Sample Models/Art/Fire.nlogo'), 'library/Sample Models/Art')
+  assert.equal(parentFolder('gnl/gonetlogotest/Bitmap Example.nlogox'), 'gnl/gonetlogotest')
   assert.equal(parentFolder('library/Fire.nlogo'), 'library')
   assert.equal(parentFolder('Fire.nlogo'), '')
   assert.equal(parentFolder('library\\Sample Models\\Art\\Fire.nlogo'), 'library/Sample Models/Art')

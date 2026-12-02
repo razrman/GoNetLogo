@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { LibraryEntry, LibraryListing } from './api'
+import { libraryEntryLabel, libraryTitle, showLibraryPath } from './libraryLabels'
 import {
   dialogSize,
   openDialogDefaultHeight,
@@ -9,12 +10,6 @@ import {
   openDialogWidthKey,
 } from './libraryMemory'
 import { useStoredSize } from './split'
-
-function libraryLabel(path: string) {
-  if (path === '' || path === 'library') return 'Models Library'
-  const rest = path.startsWith('library/') ? path.slice('library/'.length) : path
-  return rest
-}
 
 export function LibraryBrowser({
   listing,
@@ -37,7 +32,7 @@ export function LibraryBrowser({
   onClose: () => void
   onLocal: () => void
 }) {
-  const title = libraryLabel(listing?.path ?? 'library')
+  const title = libraryTitle(listing?.path ?? '')
   const selectedRef = useRef<HTMLButtonElement>(null)
   const [boxW, setBoxW] = useStoredSize(openDialogWidthKey, openDialogDefaultWidth)
   const [boxH, setBoxH] = useStoredSize(openDialogHeightKey, openDialogDefaultHeight)
@@ -74,7 +69,7 @@ export function LibraryBrowser({
         }}
       >
         <p id="library-title">{title}</p>
-        {listing && listing.path !== '' && listing.path !== 'library' && (
+        {listing && showLibraryPath(listing.path) && (
           <div className="library-path">{listing.path}</div>
         )}
         {error && <div className="library-error">{error}</div>}
@@ -86,7 +81,7 @@ export function LibraryBrowser({
               </button>
             </li>
           )}
-          {loading && <li className="library-empty">Opening the models library…</li>}
+          {loading && <li className="library-empty">Opening models…</li>}
           {!loading && listing && listing.entries.length === 0 && (
             <li className="library-empty">This folder has no models.</li>
           )}
@@ -101,7 +96,7 @@ export function LibraryBrowser({
                   aria-current={selected ? 'true' : undefined}
                   onClick={() => (entry.directory ? onOpen(entry.path) : onFile(entry))}
                 >
-                  {entry.directory ? `${entry.name}/` : entry.name.replace(/\.nlogox3d$|\.nlogo3d$|\.nlogox$|\.nlogo$/i, '')}
+                  {libraryEntryLabel(entry)}
                 </button>
               </li>
             )

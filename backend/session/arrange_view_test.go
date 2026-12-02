@@ -10,7 +10,7 @@ import (
 func TestKellyArrangeKeepsView(t *testing.T) {
 	s := newSession()
 	t.Cleanup(s.Close)
-	if err := s.LoadModelFile("library/gonetlogotest/Kelly Criterion.nlogox"); err != nil {
+	if err := s.LoadModelFile("gnl/gonetlogotest/Kelly Criterion.nlogox"); err != nil {
 		t.Fatal(err)
 	}
 	yaml, err := s.WidgetYAML()

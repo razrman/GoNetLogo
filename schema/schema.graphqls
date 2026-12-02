@@ -3,14 +3,14 @@
 # can both treat it as the contract.
 
 type Query {
-  models: [String!]!
   session(id: ID!): Session
   """Dimensions, patch size, and wrapping for one session."""
   worldSettings(sessionId: ID!): WorldSettings!
   """
   List one folder of the server models directory for the Open browser.
-  Omit path to start at the models library. That folder is GONETLOGO_MODELS_DIR
-  when it sits inside the models directory, otherwise models/library.
+  Omit path to start where Open starts. That folder is GONETLOGO_MODELS_DIR
+  when it sits inside the models directory, otherwise the models root, which
+  lists the NetLogo library and the GoNetLogo models.
   Pass an empty string to list the models root.
   available is false when the folder cannot be listed. entries is then empty,
   and the client should fall back to choosing a file on this computer.

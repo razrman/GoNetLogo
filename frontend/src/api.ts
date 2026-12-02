@@ -129,12 +129,6 @@ export const client = new Client({
   ],
 })
 
-export const ModelsQuery = `
-  query Models {
-    models
-  }
-`
-
 export type LibraryEntry = {
   name: string
   path: string

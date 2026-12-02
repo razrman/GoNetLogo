@@ -131,6 +131,9 @@ func ListFolder(rel string) (LibraryListing, error) {
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool {
+		if ri, rj := folderRank(rel, entries[i]), folderRank(rel, entries[j]); ri != rj {
+			return ri < rj
+		}
 		if entries[i].Directory != entries[j].Directory {
 			return entries[i].Directory
 		}
@@ -145,6 +148,31 @@ func ListFolder(rel string) (LibraryListing, error) {
 		listing.Parent = &parent
 	}
 	return listing, nil
+}
+
+// folderRank puts the two model collections first when listing the models
+// root. Nested folders keep directories ahead of files.
+func folderRank(rel string, entry LibraryEntry) int {
+	if rel != "" {
+		if entry.Directory {
+			return 0
+		}
+		return 1
+	}
+	switch entry.Name {
+	case "library":
+		if entry.Directory {
+			return 0
+		}
+	case "gnl":
+		if entry.Directory {
+			return 1
+		}
+	}
+	if entry.Directory {
+		return 2
+	}
+	return 3
 }
 
 // modelDirectory is the folder of a path inside the models directory.
