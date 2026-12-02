@@ -4,8 +4,8 @@
 extensions [ midi sound ]
 
 ;; Pianoroll plays a Standard MIDI File as a falling-note roll.
-;; midi:load runs in the model. The server fetches an http(s) URL,
-;; or reads a bundled resource or a file path. Musical time follows
+;; midi:load runs in the model. The server fetches https on the MIDI
+;; host, under /assets/, or reads a bundled resource. Musical time follows
 ;; the timer, not the tick counter, so a dropped frame does not
 ;; leave the music behind.
 
@@ -121,7 +121,7 @@ to load-song
   ]
 end
 
-;; Tests call this with a generated MIDI file. The buttons use load-song.
+;; Tests call this with an allowed URL. The buttons use load-song.
 to load-path [path]
   sound:stop-music
   set song midi:load path
@@ -642,7 +642,7 @@ The files are player-piano rolls and a few other MIDI files hosted next to the F
 
 ## HOW IT WORKS
 
-`midi:load` reads a Standard MIDI File on the server. An `http` or `https` address is fetched there. A bundled resource or a file path is read from disk. The browser does not download the MIDI. Parsing handles format 0 and format 1, running status, tempo changes, note on and note off, program changes, and the sustain pedal (control 64).
+`midi:load` reads a Standard MIDI File on the server. It fetches only `https` URLs on the MIDI host whose path is under `/assets/`, or a resource bundled in the model. Plain `http` is limited to localhost, and a file path is refused, so a model cannot read the server disk or call an internal address. `GONETLOGO_MIDI_ALLOWED_HOSTS` adds hosts for development. The browser does not download the MIDI. Parsing handles format 0 and format 1, running status, tempo changes, note on and note off, program changes, and the sustain pedal (control 64).
 
 Notes come back as `[start-seconds duration pitch velocity track channel]`, sorted by start time. `midi:tracks` and `midi:channels` report note counts and General MIDI program names. Channel 9 is the drum kit.
 

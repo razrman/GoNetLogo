@@ -4,8 +4,6 @@ import (
 	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -22,10 +20,17 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 		midiEv{960, []byte{0x80, 67, 0}},
 		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
 	))
-	path := filepath.Join(t.TempDir(), "roll.mid")
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/assets/roll.mid" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", "")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", srv.Listener.Addr().String())
 	model := loadModel(t, "library/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
 	vm, err := model.NewVM(1)
 	if err != nil {
@@ -34,7 +39,7 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	if stopped, err := vm.Call("setup"); err != nil || stopped {
 		t.Fatalf("setup stopped=%v err=%v", stopped, err)
 	}
-	if _, err := vm.Call("load-path", Str(path)); err != nil {
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/roll.mid")); err != nil {
 		t.Fatalf("load-path: %v", err)
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "note-count")); got != "3" {
@@ -69,7 +74,7 @@ func TestMidiFileURLAndHTTPLoad(t *testing.T) {
 		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
 	))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/midifiles/A Tune.mid" {
+		if r.URL.Path != "/assets/midifiles/A Tune.mid" {
 			http.NotFound(w, r)
 			return
 		}
@@ -77,6 +82,9 @@ func TestMidiFileURLAndHTTPLoad(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", "")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", srv.Listener.Addr().String())
 
 	vm := newTestVM(t, `
 extensions [ midi ]
@@ -85,7 +93,7 @@ to load
   set song midi:load url
 end
 `, 0, 2, false, 1)
-	if _, err := vm.ExecuteLine(`set url "` + srv.URL + `/midifiles/A%20Tune.mid"`); err != nil {
+	if _, err := vm.ExecuteLine(`set url "` + srv.URL + `/assets/midifiles/A%20Tune.mid"`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := vm.Call("load"); err != nil {
@@ -100,6 +108,33 @@ end
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "item 2 item 0 midi:notes song")); got != "72" {
 		t.Fatalf("pitch %s", got)
+	}
+}
+
+func TestMidiLoadRefusesUnsafeSources(t *testing.T) {
+	t.Setenv("GONETLOGO_MIDI_BASE", "")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+	vm := newTestVM(t, `
+extensions [ midi ]
+to-report load-src [s]
+  report midi:load s
+end
+`, 0, 1, false, 1)
+	refused := []string{
+		"http://169.254.169.254/latest/meta-data",
+		"https://169.254.169.254/latest/meta-data",
+		"http://169.254.169.254/assets/latest",
+		"https://example.com/assets/x.mid",
+		"http://app.sapienexmachina.si/assets/x.mid",
+		"https://app.sapienexmachina.si/secret.mid",
+		"/etc/passwd",
+		"../../secret.mid",
+	}
+	for _, src := range refused {
+		if _, err := vm.CallReporter("load-src", Str(src)); err == nil {
+			t.Errorf("midi:load accepted %s", src)
+		}
 	}
 }
 

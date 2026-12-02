@@ -23,10 +23,10 @@ func init() {
 	})
 }
 
-// The server fetches an http(s) URL. A bundled resource or a file path
-// is read locally, which is how tests load a generated fixture without
-// the network. The browser does not fetch the MIDI: the primitive runs
-// in the model, and the bytes are parsed here.
+// The server fetches only an https URL on the MIDI host, under /assets/.
+// GONETLOGO_MIDI_ALLOWED_HOSTS adds hosts for development. Plain http is
+// limited to localhost. A bundled resource is read from the model. A
+// file path is refused. The browser does not fetch the MIDI.
 
 func load(ctx ext.Context, args []any) (any, error) {
 	src, ok := ctx.AsString(args[0])

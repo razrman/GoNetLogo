@@ -26,7 +26,7 @@ func TestFileURLEncodesSpacesAndParentheses(t *testing.T) {
 func TestListFilesUsesManifestThenFallback(t *testing.T) {
 	var manifest []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/pianorolls/manifest.json" {
+		if r.URL.Path != "/assets/pianorolls/manifest.json" {
 			http.NotFound(w, r)
 			return
 		}
@@ -39,7 +39,9 @@ func TestListFilesUsesManifestThenFallback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := listFilesAt(srv.URL, "pianorolls")
+	policy := makePolicy(DefaultBase, srv.Listener.Addr().String())
+	base := srv.URL + "/assets/"
+	got, err := listFilesWith(base, "pianorolls", policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func TestListFilesUsesManifestThenFallback(t *testing.T) {
 	}
 
 	manifest = []byte(`{"files":["Dusty.mid","A Tune.mid"]}`)
-	got, err = listFilesAt(srv.URL, "pianorolls")
+	got, err = listFilesWith(base, "pianorolls", policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +58,10 @@ func TestListFilesUsesManifestThenFallback(t *testing.T) {
 		t.Fatalf("manifest %q", got)
 	}
 
-	if _, err := listFilesAt(srv.URL, "nope"); err == nil {
+	if _, err := listFilesWith(base, "nope", policy); err == nil {
 		t.Fatal("unknown folder with no manifest succeeded")
 	}
-	if _, err := listFilesAt(srv.URL, "../secret"); err == nil {
+	if _, err := listFilesWith(base, "../secret", policy); err == nil {
 		t.Fatal("accepted a folder that leaves the prefix")
 	}
 }

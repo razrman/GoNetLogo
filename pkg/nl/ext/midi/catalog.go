@@ -35,7 +35,7 @@ var fallbackFiles = map[string][]string{
 	},
 }
 
-var httpClient = &http.Client{Timeout: 20 * time.Second}
+const fetchTimeout = 20 * time.Second
 
 // Base is GONETLOGO_MIDI_BASE, then VITE_MIDI_BASE, then DefaultBase.
 // VITE_MIDI_BASE is the same variable the web UI reads, so one setting
@@ -65,7 +65,10 @@ func FileURL(folder, name string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("midi:file-url expected a file name")
 	}
-	if strings.HasPrefix(name, "https://") || strings.HasPrefix(name, "http://") {
+	if strings.Contains(name, "://") {
+		if err := allowURL(name, currentPolicy()); err != nil {
+			return "", err
+		}
 		return name, nil
 	}
 	return joinFileURL(Base(), folder, name)
@@ -97,11 +100,15 @@ func ListFiles(folder string) ([]string, error) {
 }
 
 func listFilesAt(base, folder string) ([]string, error) {
+	return listFilesWith(base, folder, currentPolicy())
+}
+
+func listFilesWith(base, folder string, p fetchPolicy) ([]string, error) {
 	folder = cleanFolder(folder)
 	if folder == "" {
 		return nil, fmt.Errorf("midi:files expected a folder name")
 	}
-	names, err := fetchManifest(withSlash(base) + url.PathEscape(folder) + "/manifest.json")
+	names, err := fetchManifest(withSlash(base)+url.PathEscape(folder)+"/manifest.json", p)
 	if err == nil && len(names) > 0 {
 		return names, nil
 	}
@@ -114,8 +121,8 @@ func listFilesAt(base, folder string) ([]string, error) {
 	return nil, fmt.Errorf("midi:files found no files in %s", folder)
 }
 
-func fetchManifest(rawURL string) ([]string, error) {
-	body, err := httpGet(rawURL, 1<<20)
+func fetchManifest(rawURL string, p fetchPolicy) ([]string, error) {
+	body, err := httpGet(rawURL, 1<<20, p)
 	if err != nil {
 		return nil, err
 	}
@@ -148,20 +155,34 @@ func cleanNames(in []string) ([]string, error) {
 	return out, nil
 }
 
-func httpGet(rawURL string, limit int) ([]byte, error) {
-	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
-		return nil, fmt.Errorf("refusing %q", rawURL)
+func httpGet(rawURL string, limit int, p fetchPolicy) ([]byte, error) {
+	if err := allowURL(rawURL, p); err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "GoNetLogo")
-	res, err := httpClient.Do(req)
+	client := &http.Client{
+		Timeout: fetchTimeout,
+		CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("midi: too many redirects")
+			}
+			if err := allowURL(r.URL.String(), p); err != nil {
+				return fmt.Errorf("midi: redirect: %w", err)
+			}
+			return nil
+		},
+	}
+	res, err := client.Do(req)
+	if res != nil && res.Body != nil {
+		defer res.Body.Close()
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s returned %s", rawURL, res.Status)
 	}
@@ -175,33 +196,34 @@ func httpGet(rawURL string, limit int) ([]byte, error) {
 	return body, nil
 }
 
-// readSource loads MIDI bytes from an http(s) URL, a bundled resource,
-// or a file path. The server does the fetch. The browser never has to:
-// the primitive runs inside the model, and tests can point it at a file.
+// readSource loads MIDI bytes from an allowed URL or a bundled resource.
+// File paths are refused: anyone who can run a model on the public site
+// would otherwise be able to read the server's disk.
 func readSource(ctx ext.Context, src string) ([]byte, error) {
 	src = strings.TrimSpace(src)
 	if src == "" {
-		return nil, fmt.Errorf("midi:load expected a URL, resource, or file")
+		return nil, fmt.Errorf("midi:load expected a URL or a resource name")
 	}
-	if strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "http://") {
-		body, err := httpGet(src, maxFetch)
+	if strings.Contains(src, "://") {
+		body, err := httpGet(src, maxFetch, currentPolicy())
 		if err != nil {
 			return nil, fmt.Errorf("midi:load: %s", err.Error())
 		}
 		return body, nil
 	}
-	if !strings.ContainsAny(src, `/\`) {
-		if s, ok := ctx.Resource(src); ok {
-			b, err := midiBytes(s)
-			if err != nil {
-				return nil, fmt.Errorf("midi:load: resource %q: %s", src, err.Error())
-			}
-			return b, nil
-		}
+	if strings.ContainsAny(src, `/\`) || strings.Contains(src, "..") {
+		return nil, fmt.Errorf("midi:load: refusing file path %q", src)
 	}
-	b, err := ctx.ReadFile(src)
+	if ctx == nil {
+		return nil, fmt.Errorf("midi:load: no resource named %q", src)
+	}
+	s, ok := ctx.Resource(src)
+	if !ok {
+		return nil, fmt.Errorf("midi:load: no resource named %q", src)
+	}
+	b, err := midiBytes(s)
 	if err != nil {
-		return nil, fmt.Errorf("midi:load: %s", err.Error())
+		return nil, fmt.Errorf("midi:load: resource %q: %s", src, err.Error())
 	}
 	return b, nil
 }
