@@ -292,7 +292,7 @@ func TestListFolderLibraryAndTraversal(t *testing.T) {
 	if !ok || open != "" {
 		t.Fatalf("OpenPath %q ok %v", open, ok)
 	}
-	root, err := ListFolder("")
+	root, err := ListFolder("", "")
 	if err != nil || !root.Available {
 		t.Fatalf("root list %+v %v", root, err)
 	}
@@ -313,7 +313,7 @@ func TestListFolderLibraryAndTraversal(t *testing.T) {
 		t.Fatalf("symlink outside the models directory was listed: %+v", root.Entries)
 	}
 
-	sub, err := ListFolder("library/Sample Models")
+	sub, err := ListFolder("library/Sample Models", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestListFolderLibraryAndTraversal(t *testing.T) {
 	}
 
 	for _, path := range []string{"../secret", "library/../../etc", "/etc", `C:\models`} {
-		if _, err := ListFolder(path); err == nil {
+		if _, err := ListFolder(path, ""); err == nil {
 			t.Errorf("listed %q", path)
 		}
 	}

@@ -28,6 +28,7 @@ import (
 	"gonetlogo/backend/session"
 	"gonetlogo/internal/auth"
 	"gonetlogo/internal/logcfg"
+	"gonetlogo/internal/owner"
 	"gonetlogo/models"
 )
 
@@ -121,6 +122,7 @@ func main() {
 	}
 	store.SetOwnedIdle(authCfg.OwnedSessionIdle)
 	slog.Info("auth", "provider", authCfg.Provider, "requireLogin", authCfg.RequireLogin, "ownedIdle", authCfg.OwnedSessionIdle)
+	slog.Info("saved models", "store", session.SaveStoreDescription())
 
 	srv := newHandler(store, pol)
 
@@ -170,7 +172,7 @@ func main() {
 	slog.Info("shutdown timeout", "timeout", timeout.String())
 	httpSrv := &http.Server{
 		Addr:    listen,
-		Handler: rootHandler(logHTTP(auth.Middleware(authProvider, authSessions)(withCORS(pol, mux)))),
+		Handler: rootHandler(logHTTP(auth.Middleware(authProvider, authSessions)(owner.Middleware(withCORS(pol, mux))))),
 	}
 	// The hook runs on the signal goroutine, before CloseOnSignal flushes
 	// the log. It must close the store itself: that flush then exits, and

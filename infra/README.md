@@ -5,7 +5,7 @@ OpenTofu layout for the web server. Two stacks:
 | Stack | State | Survives teardown |
 | --- | --- | --- |
 | `infra/bootstrap` | Local file on the machine that applied it | Yes. State bucket, GitHub OIDC provider, deploy role, ECR repository, Route 53 zone, ACM certificate, budget, image-tag parameter |
-| `infra/app` | S3 bucket from bootstrap, locked with an S3 lockfile (`use_lockfile`, no DynamoDB) | No. VPC, subnets, security groups, the OpenVPN peering, load balancer, ECS service, log group, and the alias record |
+| `infra/app` | S3 bucket from bootstrap, locked with an S3 lockfile (`use_lockfile`, no DynamoDB) | No. VPC, subnets, security groups, the OpenVPN peering, load balancer, ECS service, log group, the alias record, and the private saves bucket |
 
 Account `457504029722`, region `us-west-2`. The provider refuses any other account. The account is a Sign up for AWS (new) free plan today, and that plan cannot use `us-west-2`. Upgrade it to a paid plan before bootstrap. Bootstrap is applied by hand with an administrator key. After that, GitHub Actions assumes `gonetlogo-github-deploy` through OIDC. There are no long-lived AWS keys in the repository.
 
@@ -152,6 +152,27 @@ The peering APIs are on `gonetlogo-github-deploy` only after `infra/bootstrap` i
 
 Set `peer_openvpn` to true and apply to create the peering. Setting it back to false and applying removes the routes and the peering.
 
+## Saved models
+
+Shipped files in `models/gnl` and `models/library` stay in the image and are not written. Save stores a person's copy in S3 at `s3://gonetlogo-saves-<account>/users/<id>/<Name (N)>.nlogox`. The task role `gonetlogo-ecs-task` can list, get, put, and delete only under `users/`. The server rejects an id that is not a single safe path segment, so one browser cannot address another person's prefix. The bucket is private, blocks public access, has versioning, and uses SSE-S3. `GONETLOGO_SAVES_BUCKET` on the task is the bucket name.
+
+These permissions are not on the live deploy role until bootstrap is applied by hand. Infra up fails with AccessDenied on the bucket or the task role until that apply.
+
+From a machine with administrator credentials:
+
+```bash
+cd infra/bootstrap
+tofu apply
+```
+
+Then GitHub Actions → **Infra up**. That creates `gonetlogo-saves-<account>`, the task role, and a task definition that sets `GONETLOGO_SAVES_BUCKET`. The image that is already running ignores the new variable.
+
+Then deploy the image that contains this server, with a release tag or Actions → **Deploy**. Deploy copies the running task definition and swaps the image, so the bucket name and the task role stay. Deploying the image before Infra up leaves the new server without the variable, and saves fall back to the container disk until Infra up runs.
+
+`force_destroy` is off. Infra down stops if the bucket still has objects, including old versions. Empty `gonetlogo-saves-<account>` in the console, including versions, only when those models should be deleted, then run Infra down again.
+
+Locally, leave `GONETLOGO_SAVES_BUCKET` unset. Saves go to `data/saves/`, or to `GONETLOGO_SAVES_DIR` when that is set. Tests use a temporary directory.
+
 ## Deploy
 
 Push a tag `YYYYMMDD-XX`, for example `20261111-03`. The Deploy workflow checks out that tag, assumes the role, and stops immediately if the ECS service is not `ACTIVE`, with the message to run Infra up first. Otherwise it builds `linux/amd64` and `linux/arm64`, pushes the tag and the commit sha to ECR, writes the tag to SSM, registers a new task definition revision, and waits until the service is stable on that revision. A rolled-back deployment fails the job.
@@ -173,7 +194,7 @@ cd infra/app
 tofu destroy
 ```
 
-One destroy removes the peering and its routes, the VPC, subnets, security groups, load balancer, target group, listeners, ECS cluster and service, log group, the ALB access-log bucket, and the alias record. Before OpenTofu runs, Infra down deletes any peering on the gonetlogo VPC that this state does not own, and the routes that target it. That is the connection openvpn-infra used to create. Left in place, it makes `DeleteVpc` fail with DependencyViolation. A peering this state owns is left for OpenTofu, which removes its routes and then the peering before the VPC. The log bucket has `force_destroy` set, so a non-empty bucket does not stop the destroy. Destroy waits up to 20 minutes for Fargate network interfaces to release. There is no deletion protection to turn off. CloudWatch logs for the service are deleted with the log group.
+One destroy removes the peering and its routes, the VPC, subnets, security groups, load balancer, target group, listeners, ECS cluster and service, log group, the ALB access-log bucket, and the alias record. Before OpenTofu runs, Infra down deletes any peering on the gonetlogo VPC that this state does not own, and the routes that target it. That is the connection openvpn-infra used to create. Left in place, it makes `DeleteVpc` fail with DependencyViolation. A peering this state owns is left for OpenTofu, which removes its routes and then the peering before the VPC. The log bucket has `force_destroy` set, so a non-empty bucket does not stop the destroy. The saves bucket does not: destroy stops while `gonetlogo-saves-<account>` still has objects or versions. Empty it, including versions, only when those models should be deleted. Destroy waits up to 20 minutes for Fargate network interfaces to release. There is no deletion protection to turn off. CloudWatch logs for the service are deleted with the log group.
 
 Left in place: the state bucket and the app state file, the OIDC provider, the deploy role, the hosted zone and its NS and certificate-validation records, the certificate, the ECR images, the budget, and the image tag. The hostname stops resolving until the next Infra up, which writes a new alias at the new load balancer. GoDaddy is not edited.
 

@@ -64,16 +64,20 @@ func OpenPath() (string, bool) {
 // ListFolder lists model files and subfolders of one directory inside ModelsDir.
 // rel is relative. An empty rel lists the models root. A missing models
 // directory returns Available false and no error so the client can fall
-// back to a local file chooser.
-func ListFolder(rel string) (LibraryListing, error) {
-	root, err := ModelsDir()
-	if err != nil {
-		return LibraryListing{}, nil
-	}
+// back to a local file chooser. owner, when it is a valid id, adds that
+// person's My Models folder at the root and lists it at "mine".
+func ListFolder(rel, owner string) (LibraryListing, error) {
 	rel = strings.TrimSpace(rel)
 	rel = strings.Trim(strings.ReplaceAll(rel, "\\", "/"), "/")
 	if rel == "." {
 		rel = ""
+	}
+	if rel == ownedFolder {
+		return listOwnedFolder(owner)
+	}
+	root, err := ModelsDir()
+	if err != nil {
+		return LibraryListing{}, nil
 	}
 	if rel != "" {
 		if err := rejectModelPath(rel); err != nil {
@@ -109,6 +113,9 @@ func ListFolder(rel string) (LibraryListing, error) {
 		if name == "" || strings.HasPrefix(name, ".") {
 			continue
 		}
+		if rel == "" && name == ownedFolder {
+			continue
+		}
 		target := filepath.Join(resolved, name)
 		linked, err := filepath.EvalSymlinks(target)
 		if err != nil || !pathInside(root, filepath.Clean(linked)) {
@@ -129,6 +136,9 @@ func ListFolder(rel string) (LibraryListing, error) {
 		if st.Mode().IsRegular() && isLibraryModel(name) {
 			entries = append(entries, LibraryEntry{Name: name, Path: itemPath, Directory: false})
 		}
+	}
+	if rel == "" && ValidOwner(owner) {
+		entries = append(entries, LibraryEntry{Name: ownedFolder, Path: ownedFolder, Directory: true})
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if ri, rj := folderRank(rel, entries[i]), folderRank(rel, entries[j]); ri != rj {
@@ -168,11 +178,43 @@ func folderRank(rel string, entry LibraryEntry) int {
 		if entry.Directory {
 			return 1
 		}
+	case ownedFolder:
+		if entry.Directory {
+			return 2
+		}
 	}
 	if entry.Directory {
-		return 2
+		return 3
 	}
-	return 3
+	return 4
+}
+
+// listOwnedFolder lists this person's saved model files. Companions stay
+// hidden. The folder is empty, and still available, when they have none.
+func listOwnedFolder(owner string) (LibraryListing, error) {
+	if !ValidOwner(owner) {
+		return LibraryListing{}, fmt.Errorf("unknown model folder %q", ownedFolder)
+	}
+	st, err := currentStore()
+	if err != nil {
+		return LibraryListing{}, err
+	}
+	names, err := st.List(owner)
+	if err != nil {
+		return LibraryListing{}, err
+	}
+	var entries []LibraryEntry
+	for _, name := range names {
+		if !isLibraryModel(name) {
+			continue
+		}
+		entries = append(entries, LibraryEntry{Name: name, Path: ownedFolder + "/" + name, Directory: false})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+	})
+	parent := ""
+	return LibraryListing{Path: ownedFolder, Parent: &parent, Entries: entries, Available: true}, nil
 }
 
 // modelDirectory is the folder of a path inside the models directory.

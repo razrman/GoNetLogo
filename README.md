@@ -132,7 +132,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -t gonetlogo .
 
 ## AWS
 
-The web server's AWS layout is OpenTofu under `infra/`: a persistent stack (state bucket, deploy role, ECR, the `app.sapienexmachina.si` zone, the certificate for `gonetlogo.app.sapienexmachina.si`) and a destroyable app stack (VPC, load balancer, Fargate). The load balancer writes access logs to `gonetlogo-alb-logs-457504029722` and S3 expires them after 90 days. The runbook is [infra/README.md](infra/README.md). It covers the one-time GoDaddy name-server delegation, bringing the app up and down, and what a month costs in each state.
+The web server's AWS layout is OpenTofu under `infra/`: a persistent stack (state bucket, deploy role, ECR, the `app.sapienexmachina.si` zone, the certificate for `gonetlogo.app.sapienexmachina.si`) and a destroyable app stack (VPC, load balancer, Fargate). The load balancer writes access logs to `gonetlogo-alb-logs-457504029722` and S3 expires them after 90 days. Saved models go to the private bucket `gonetlogo-saves-457504029722`, one prefix per person, when `GONETLOGO_SAVES_BUCKET` is set. Without that variable the server writes `data/saves/` on local disk. The runbook is [infra/README.md](infra/README.md). It covers the one-time GoDaddy name-server delegation, bringing the app up and down, and what a month costs in each state.
 
 Who connected, from those logs (and the landing-page CloudFront logs when that bucket exists):
 

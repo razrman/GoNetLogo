@@ -10,6 +10,7 @@ import (
 	"gonetlogo/backend/graph/model"
 	"gonetlogo/backend/session"
 	"gonetlogo/internal/auth"
+	"gonetlogo/internal/owner"
 	"gonetlogo/pkg/nl"
 	"log/slog"
 	"time"
@@ -64,6 +65,16 @@ func (r *mutationResolver) LoadModelFile(ctx context.Context, sessionID string, 
 	if err != nil {
 		return nil, err
 	}
+	if name, owned := session.OwnedModelName(path); owned {
+		who, err := requireOwner(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.LoadOwned(who, name); err != nil {
+			return nil, err
+		}
+		return s.Session(), nil
+	}
 	if err := s.LoadModelFile(path); err != nil {
 		return nil, err
 	}
@@ -76,7 +87,11 @@ func (r *mutationResolver) SaveModel(ctx context.Context, sessionID string) (*mo
 	if err != nil {
 		return nil, err
 	}
-	saved, err := s.SaveGNL()
+	who, err := requireOwner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := s.SaveOwned(who)
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +380,11 @@ func (r *queryResolver) Library(ctx context.Context, path *string) (*model.Libra
 	} else {
 		rel = *path
 	}
-	listing, err := session.ListFolder(rel)
+	who := ""
+	if id, ok := owner.FromContext(ctx); ok && session.ValidOwner(id) {
+		who = id
+	}
+	listing, err := session.ListFolder(rel, who)
 	if err != nil {
 		return nil, err
 	}
@@ -488,6 +507,14 @@ func (r *subscriptionResolver) Frames(ctx context.Context, sessionID string) (<-
 		}
 	}()
 	return out, nil
+}
+
+func requireOwner(ctx context.Context) (string, error) {
+	id, ok := owner.FromContext(ctx)
+	if !ok || !session.ValidOwner(id) {
+		return "", fmt.Errorf("could not identify this browser")
+	}
+	return id, nil
 }
 
 // Mutation returns MutationResolver implementation.

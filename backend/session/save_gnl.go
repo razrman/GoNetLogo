@@ -2,7 +2,6 @@ package session
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,23 +9,31 @@ import (
 	"strings"
 )
 
-// SaveResult is one model written into models/gnl.
+// SaveResult is one model written into the signed-in person's My Models,
+// or the anonymous browser's My Models when nobody is signed in.
 type SaveResult struct {
-	// Path is relative to the models directory.
+	// Path is the Open path, mine/<file>.
 	Path string
 	// Name is the file name, including its extension.
 	Name string
 	// Copied are companion files placed next to the new model.
 	Copied []string
-	// Skipped are relative paths that were not copied. gnl has no subfolders.
+	// Skipped are relative paths that were not copied. My Models is flat.
 	Skipped []string
 }
 
-// SaveGNL writes the loaded model into models/gnl. A model opened from
-// gnl is overwritten in place. Anything else becomes Name (1), Name (2),
-// and so on: the lowest free number, or the next number when the name
-// already ends in (N). library/ is never written.
-func (s *Session) SaveGNL() (SaveResult, error) {
+const ownedFolder = "mine"
+
+// SaveOwned writes the loaded model into this person's saved models.
+// A file opened from My Models is updated in place. A shipped gnl model,
+// a library model, or an upload becomes Name (1), Name (2), and so on.
+// The number is the next free one in that person's files, and it also
+// skips any name that already exists in the shipped gnl folder.
+// library/ and models/gnl are never written.
+func (s *Session) SaveOwned(owner string) (SaveResult, error) {
+	if !ValidOwner(owner) {
+		return SaveResult{}, fmt.Errorf("saved model path is invalid")
+	}
 	s.mu.Lock()
 	if s.model == nil || s.modelSource == "" {
 		s.mu.Unlock()
@@ -42,73 +49,155 @@ func (s *Session) SaveGNL() (SaveResult, error) {
 	if s.modelDir != nil {
 		dir = *s.modelDir
 	}
+	ownedFile := s.ownedFile
+	ownedDir := s.ownedDir
+	scratch := s.scratch
 	s.mu.Unlock()
 
-	root, err := ModelsDir()
+	st, err := currentStore()
 	if err != nil {
 		return SaveResult{}, err
-	}
-	gnl := filepath.Join(root, "gnl")
-	if err := os.MkdirAll(gnl, 0o755); err != nil {
-		return SaveResult{}, fmt.Errorf("could not create gnl: %w", err)
 	}
 	stem, ext := splitModelName(modelDisplayName(modelName))
 	if ext == "" {
 		ext = ".nlogox"
 	}
+	taken, err := takenSaveNames(st, owner)
+	if err != nil {
+		return SaveResult{}, err
+	}
 	name := ""
 	inPlace := false
-	if filepath.ToSlash(strings.Trim(dir, "/")) == "gnl" {
-		candidate := filepath.Base(stem + ext)
-		full := filepath.Join(gnl, candidate)
-		if st, statErr := os.Stat(full); statErr == nil && st.Mode().IsRegular() && pathInside(gnl, full) {
-			name = candidate
+	if ownedFile != "" && validBaseName(ownedFile) {
+		has, hasErr := st.Has(owner, ownedFile)
+		if hasErr != nil {
+			return SaveResult{}, hasErr
+		}
+		if has {
+			name = ownedFile
 			inPlace = true
 		}
 	}
 	if !inPlace {
-		name, err = nextGNLName(gnl, stem, ext)
+		name, err = nextCopyName(stem, ext, taken)
 		if err != nil {
 			return SaveResult{}, err
 		}
 	}
-	full := filepath.Join(gnl, name)
-	if !pathInside(gnl, full) || filepath.Base(full) != name {
-		return SaveResult{}, fmt.Errorf("save path is not in gnl")
-	}
-	if err := writeModelFile(full, source, inPlace); err != nil {
+	if err := st.Put(owner, name, []byte(source)); err != nil {
 		return SaveResult{}, err
 	}
-	var copied, skipped []string
-	if !inPlace && dir != "" && filepath.ToSlash(strings.Trim(dir, "/")) != "gnl" {
-		copied, skipped = copyFlatResources(root, dir, gnl, source)
-	}
-	if copied == nil {
-		copied = []string{}
-	}
-	if skipped == nil {
-		skipped = []string{}
-	}
+	from := companionSourceDir(dir, ownedDir)
+	copied, skipped := storeCompanions(st, owner, from, source)
+	localDir := materializeOwned(scratch, name, source, st, owner, copied)
 
 	s.mu.Lock()
 	s.modelName = name
-	gnlDir := "gnl"
-	s.modelDir = &gnlDir
+	s.modelDir = nil
+	s.ownedFile = name
+	if localDir != "" {
+		s.ownedDir = localDir
+	}
 	if s.vm != nil {
 		s.applyModelDirLocked(s.vm)
 	}
 	s.broadcastLocked()
 	s.mu.Unlock()
-	return SaveResult{Path: "gnl/" + name, Name: name, Copied: copied, Skipped: skipped}, nil
+	return SaveResult{Path: ownedFolder + "/" + name, Name: name, Copied: copied, Skipped: skipped}, nil
 }
 
-// nextGNLName is the next Windows-style copy in dir.
+// LoadOwned opens one file from this person's My Models, including
+// companion files named in the model, and points the session at that file.
+func (s *Session) LoadOwned(owner, name string) error {
+	if !ValidOwner(owner) || !validBaseName(name) || !isLibraryModel(name) {
+		return fmt.Errorf("unknown saved model %q", name)
+	}
+	st, err := currentStore()
+	if err != nil {
+		return err
+	}
+	body, err := st.Read(owner, name)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	scratch := s.scratch
+	s.mu.Unlock()
+	local := materializeOwned(scratch, name, string(body), st, owner, nil)
+	if err := s.useModelFrom(name, string(body), nil); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.ownedFile = name
+	if local != "" {
+		s.ownedDir = local
+	}
+	if s.vm != nil {
+		s.applyModelDirLocked(s.vm)
+	}
+	s.broadcastLocked()
+	s.mu.Unlock()
+	return nil
+}
+
+// OwnedModelName reports the file name of a My Models path.
+func OwnedModelName(path string) (string, bool) {
+	slash := strings.Trim(strings.ReplaceAll(strings.TrimSpace(path), "\\", "/"), "/")
+	if !strings.HasPrefix(slash, ownedFolder+"/") {
+		return "", false
+	}
+	name := strings.TrimPrefix(slash, ownedFolder+"/")
+	if strings.Contains(name, "/") || !validBaseName(name) {
+		return "", false
+	}
+	return name, true
+}
+
+func takenSaveNames(st SaveStore, owner string) (map[string]struct{}, error) {
+	taken := map[string]struct{}{}
+	names, err := st.List(owner)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		taken[name] = struct{}{}
+	}
+	for name := range shippedGNLNames() {
+		taken[name] = struct{}{}
+	}
+	return taken, nil
+}
+
+func shippedGNLNames() map[string]struct{} {
+	names := map[string]struct{}{}
+	root, err := ModelsDir()
+	if err != nil {
+		return names
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "gnl"))
+	if err != nil {
+		return names
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == "" || strings.HasPrefix(name, ".") || !entry.Type().IsRegular() {
+			continue
+		}
+		if validBaseName(name) {
+			names[name] = struct{}{}
+		}
+	}
+	return names
+}
+
+// nextCopyName is the next Windows-style copy that is not already taken.
 // "Fire" becomes "Fire (1)", then "Fire (2)". "Foo (2)" becomes "Foo (3)",
-// never "Foo (2) (1)".
-func nextGNLName(dir, stem, ext string) (string, error) {
+// never "Foo (2) (1)". taken includes this person's files and the shipped
+// gnl names.
+func nextCopyName(stem, ext string, taken map[string]struct{}) (string, error) {
 	base, number := copyBase(stem)
 	base = strings.TrimSpace(base)
-	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, `/\`) {
+	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, `/\`) || !validBaseName(base+ext) {
 		return "", fmt.Errorf("model name cannot be saved")
 	}
 	start := 1
@@ -117,11 +206,10 @@ func nextGNLName(dir, stem, ext string) (string, error) {
 	}
 	for n := start; n < 10000; n++ {
 		name := fmt.Sprintf("%s (%d)%s", base, n, ext)
-		full := filepath.Join(dir, name)
-		if !pathInside(dir, full) {
+		if !validBaseName(name) {
 			return "", fmt.Errorf("model name cannot be saved")
 		}
-		if _, err := os.Stat(full); os.IsNotExist(err) {
+		if _, ok := taken[name]; !ok {
 			return name, nil
 		}
 	}
@@ -148,36 +236,40 @@ func copyBase(stem string) (string, int) {
 	return base, n
 }
 
-func writeModelFile(path, source string, inPlace bool) error {
-	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
-	if !inPlace {
-		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
-	}
-	f, err := os.OpenFile(path, flags, 0o644)
-	if err != nil {
-		return fmt.Errorf("could not write %s: %w", filepath.Base(path), err)
-	}
-	_, werr := io.WriteString(f, source)
-	cerr := f.Close()
-	if werr != nil {
-		return werr
-	}
-	return cerr
-}
-
 var quotedFile = regexp.MustCompile(`"([^"\\\r\n]+)"`)
 
-// copyFlatResources copies files named in source that sit beside the
-// original model. A path with a folder is skipped: gnl has no subfolders.
-// An existing gnl file is left as it is.
-func copyFlatResources(root, modelDir, gnl, source string) (copied, skipped []string) {
+// companionSourceDir is the folder the loaded model was read from.
+// An owned save uses its scratch copy. A library or shipped model uses
+// that folder under the models directory.
+func companionSourceDir(modelDir, ownedDir string) string {
+	if ownedDir != "" {
+		return ownedDir
+	}
+	modelDir = strings.Trim(filepath.ToSlash(modelDir), "/")
+	if modelDir == "" || modelDir == ownedFolder {
+		return ""
+	}
+	root, err := ModelsDir()
+	if err != nil {
+		return ""
+	}
+	full := filepath.Join(root, filepath.FromSlash(modelDir))
+	if !pathInside(root, full) {
+		return ""
+	}
+	return full
+}
+
+// storeCompanions copies files named in source that sit beside the model.
+// A path with a folder is skipped: My Models has no subfolders. A file
+// that is already in this person's saves is left as it is.
+func storeCompanions(st SaveStore, owner, from, source string) (copied, skipped []string) {
 	copied = []string{}
 	skipped = []string{}
-	seen := map[string]bool{}
-	from := filepath.Join(root, filepath.FromSlash(modelDir))
-	if !pathInside(root, from) {
+	if from == "" {
 		return copied, skipped
 	}
+	seen := map[string]bool{}
 	for _, m := range quotedFile.FindAllStringSubmatch(source, -1) {
 		raw := strings.TrimSpace(m[1])
 		if raw == "" || seen[raw] {
@@ -194,32 +286,71 @@ func copyFlatResources(root, modelDir, gnl, source string) (copied, skipped []st
 			}
 			continue
 		}
-		if !looksLikeFile(slash) || isLibraryModel(slash) {
+		if !looksLikeFile(slash) || isLibraryModel(slash) || !validBaseName(slash) {
 			continue
 		}
 		src := filepath.Join(from, slash)
-		if !pathInside(from, src) {
+		info, err := os.Stat(src)
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		st, err := os.Stat(src)
-		if err != nil || !st.Mode().IsRegular() {
+		has, err := st.Has(owner, slash)
+		if err != nil || has {
+			if has {
+				skipped = append(skipped, slash+" (already in My Models)")
+			}
 			continue
 		}
-		dest := filepath.Join(gnl, slash)
-		if !pathInside(gnl, dest) {
+		body, err := os.ReadFile(src)
+		if err != nil {
+			skipped = append(skipped, slash)
 			continue
 		}
-		if _, err := os.Stat(dest); err == nil {
-			skipped = append(skipped, slash+" (already in gnl)")
-			continue
-		}
-		if err := copyFile(src, dest); err != nil {
+		if err := st.Put(owner, slash, body); err != nil {
 			skipped = append(skipped, slash)
 			continue
 		}
 		copied = append(copied, slash)
 	}
 	return copied, skipped
+}
+
+// materializeOwned writes the model and the named companions into the
+// session scratch directory so file primitives can open them.
+// copied lists companions just stored; a nil list means every quoted
+// companion already in the store, which is the open path.
+func materializeOwned(scratch, name, source string, st SaveStore, owner string, copied []string) string {
+	if scratch == "" || !validBaseName(name) {
+		return ""
+	}
+	dir := filepath.Join(scratch, "owned")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+		return ""
+	}
+	want := map[string]bool{}
+	if copied != nil {
+		for _, name := range copied {
+			want[name] = true
+		}
+	} else {
+		for _, m := range quotedFile.FindAllStringSubmatch(source, -1) {
+			raw := strings.TrimSpace(strings.ReplaceAll(m[1], "\\", "/"))
+			if validBaseName(raw) && !strings.Contains(raw, "/") && looksLikeFile(raw) && !isLibraryModel(raw) {
+				want[raw] = true
+			}
+		}
+	}
+	for file := range want {
+		body, err := st.Read(owner, file)
+		if err != nil {
+			continue
+		}
+		_ = os.WriteFile(filepath.Join(dir, file), body, 0o600)
+	}
+	return dir
 }
 
 func looksLikeFile(name string) bool {
@@ -233,22 +364,4 @@ func pathBase(name string) string {
 		return name[i+1:]
 	}
 	return name
-}
-
-func copyFile(src, dest string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	_, cerr := io.Copy(out, in)
-	werr := out.Close()
-	if cerr != nil {
-		return cerr
-	}
-	return werr
 }

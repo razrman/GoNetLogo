@@ -42,6 +42,7 @@ COPY backend ./backend
 COPY pkg ./pkg
 COPY internal/logcfg ./internal/logcfg
 COPY internal/auth ./internal/auth
+COPY internal/owner ./internal/owner
 COPY config/auth.yaml config/auth.production.yaml ./config/
 # *.nlogo is what //go:embed in models pulls in. library/ and gnl/ are not
 # embedded; the runtime stage copies the models tree to /models.

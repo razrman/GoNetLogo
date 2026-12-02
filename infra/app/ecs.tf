@@ -39,6 +39,7 @@ resource "aws_ecs_task_definition" "app" {
   cpu                      = tostring(var.cpu)
   memory                   = tostring(var.memory)
   execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task.arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -85,6 +86,10 @@ resource "aws_ecs_task_definition" "app" {
         {
           name  = "GONETLOGO_SHUTDOWN_TIMEOUT"
           value = "20s"
+        },
+        {
+          name  = "GONETLOGO_SAVES_BUCKET"
+          value = aws_s3_bucket.saves.id
         },
       ]
       logConfiguration = {

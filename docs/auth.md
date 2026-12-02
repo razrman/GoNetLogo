@@ -48,6 +48,12 @@ Users are a JSON file at `users_file`: internal id, provider, provider subject, 
 
 The file is not a database. Deleting it drops every account. In the container the working directory is `/tmp`, so `data/users.json` is `/tmp/data/users.json` and disappears when the container is replaced. Login sessions are only in memory, so a restart also signs everyone out.
 
+## Who a saved model belongs to
+
+Save writes into My Models for one person. A signed-in request uses that account's id, the same 64-character hex id stored in the user file. A request with no account uses `gonetlogo_owner`, an HttpOnly cookie minted on the first visit and kept for 400 days. The cookie is Secure only on HTTPS, the same rule as the sign-in cookie, so `http://localhost` still stores it. Signing in does not copy the anonymous files into the account. Logging out leaves the cookie in place, so the anonymous models are still there.
+
+The id is checked before it is used as a path. It has to be 16 to 128 characters of lowercase letters, digits, hyphens, or underscores. A cookie or account id with a slash, `..`, or anything else is discarded and a new anonymous id is issued. One person cannot name another person's prefix.
+
 The file store implements `UserStore`. A later database replaces that implementation. The provider does not own the role; role, disabled, and the internal id live in `UserStore`.
 
 ## First admin

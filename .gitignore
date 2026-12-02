@@ -4,6 +4,7 @@
 /bin/
 /build/
 /run/
+/data/saves/
 backend/cmd/server/webdist/
 frontend/node_modules
 frontend/dist

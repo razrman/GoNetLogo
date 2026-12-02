@@ -3059,13 +3059,13 @@ type Query {
 
 """The file written into models/gnl by saveModel."""
 type SaveModelResult {
-  """Path relative to the models directory, always under gnl/."""
+  """Open path, mine/<file>, in this person's My Models."""
   path: String!
   """File name, including its extension."""
   modelName: String!
   """Companion files copied next to the new model."""
   copied: [String!]!
-  """Relative files that were not copied. gnl has no subfolders."""
+  """Relative files that were not copied. My Models has no subfolders."""
   skipped: [String!]!
   session: Session!
 }
@@ -3118,12 +3118,12 @@ type Mutation {
   """
   loadModelFile(sessionId: ID!, path: String!): Session!
   """
-  Write the loaded model into models/gnl. A model opened from gnl is
-  saved in place. Any other model is a new file, Name (1), Name (2), ...,
-  using the lowest free number. A name that already ends in (N) continues
-  as (N+1), not Name (N) (1). library/ is never written, and an existing
-  gnl file is not overwritten except for that in-place save.
-  Code typed but not applied is not included.
+  Write the loaded model into this person's My Models. Shipped files in
+  models/gnl and models/library are never overwritten. Saving one of those,
+  or an upload, creates Name (1), Name (2), and so on. A name that already
+  ends in (N) continues as (N+1). The number is free in that person's
+  saves and is not a shipped gnl file name. A file opened from My Models
+  is updated in place. Code typed but not applied is not included.
   """
   saveModel(sessionId: ID!): SaveModelResult!
   setCode(sessionId: ID!, code: String!): CompileResult!

@@ -263,7 +263,12 @@ type Session struct {
 	// modelDir is the loaded file's folder relative to the models
 	// directory. Nil when the text was not read from that directory.
 	// A pointer to an empty string is the models root.
-	modelDir  *string
+	modelDir *string
+	// ownedFile is the My Models file this session saves in place.
+	// Empty until the model is opened from My Models or saved into it.
+	ownedFile string
+	// ownedDir is the scratch folder that holds that file and its companions.
+	ownedDir  string
 	vm        *nl.VM
 	buttons   map[int][]nl.Stmt
 	running   int
@@ -994,6 +999,8 @@ func (s *Session) useModelFrom(name, content string, modelDir *string) error {
 		dir := *modelDir
 		s.modelDir = &dir
 	}
+	s.ownedFile = ""
+	s.ownedDir = ""
 	s.installLocked(name, m, vm)
 	s.modelSource = content
 	s.uploadPath = ""
@@ -1057,7 +1064,14 @@ func (s *Session) installLocked(name string, m *nl.FileModel, vm *nl.VM) {
 // applyModelDirLocked points file primitives at the loaded model's folder
 // so bitmap:import can read an image shipped next to the model.
 func (s *Session) applyModelDirLocked(vm *nl.VM) {
-	if vm == nil || s.modelDir == nil {
+	if vm == nil {
+		return
+	}
+	if s.ownedDir != "" {
+		vm.ModelDir = s.ownedDir
+		return
+	}
+	if s.modelDir == nil {
 		return
 	}
 	root, err := ModelsDir()
@@ -1156,6 +1170,9 @@ func (s *Session) keepUpload(filename, source string) {
 // LoadModelFile reads one model from the server models directory
 // (MODELS_DIR, default ./models). Paths that leave that directory are rejected.
 func (s *Session) LoadModelFile(path string) error {
+	if _, owned := OwnedModelName(path); owned || strings.Trim(strings.ReplaceAll(path, "\\", "/"), "/") == ownedFolder {
+		return fmt.Errorf("unknown model %q", path)
+	}
 	name, content, err := readModelFile(path)
 	if err != nil {
 		slog.Warn("model load failed", "session", s.id, "model", path, "err", err)

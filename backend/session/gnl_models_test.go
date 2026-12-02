@@ -6,7 +6,7 @@ import (
 )
 
 func TestGoNetLogoModelsLoadBesideStockLibrary(t *testing.T) {
-	root, err := ListFolder("")
+	root, err := ListFolder("", "")
 	if err != nil || !root.Available {
 		t.Fatalf("root %+v %v", root, err)
 	}
@@ -17,7 +17,7 @@ func TestGoNetLogoModelsLoadBesideStockLibrary(t *testing.T) {
 		t.Fatalf("gnl is not second: %+v", root.Entries)
 	}
 
-	library, err := ListFolder("library")
+	library, err := ListFolder("library", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestGoNetLogoModelsLoadBesideStockLibrary(t *testing.T) {
 		}
 	}
 
-	gnl, err := ListFolder("gnl")
+	gnl, err := ListFolder("gnl", "")
 	if err != nil {
 		t.Fatal(err)
 	}

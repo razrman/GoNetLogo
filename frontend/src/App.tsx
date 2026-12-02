@@ -1125,7 +1125,7 @@ export function App() {
             className="open-model"
             type="button"
             disabled={!sessionId}
-            title="Save into GoNetLogo Models. A model opened from there is updated in place. Any other model is saved as a new Name (1) file."
+            title="Save into My Models. A model opened from there is updated in place. A shipped model is saved as a new Name (1) file."
             onClick={() => void saveModel()}
           >
             Save
