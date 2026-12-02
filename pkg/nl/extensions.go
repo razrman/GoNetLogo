@@ -8,6 +8,7 @@ import (
 	_ "gonetlogo/pkg/nl/ext/array"
 	_ "gonetlogo/pkg/nl/ext/bitmap"
 	_ "gonetlogo/pkg/nl/ext/import-a"
+	_ "gonetlogo/pkg/nl/ext/midi"
 	_ "gonetlogo/pkg/nl/ext/resource"
 	_ "gonetlogo/pkg/nl/ext/sound"
 	_ "gonetlogo/pkg/nl/ext/table"
@@ -15,7 +16,7 @@ import (
 
 // Extensions are loaded from the extensions declaration. A primitive is
 // visible only after its extension is declared, the same rule NetLogo uses.
-// table, array, bitmap, and sound come from the registry in pkg/nl/ext.
+// table, array, bitmap, midi, and sound come from the registry in pkg/nl/ext.
 // palette and sr stay in this package.
 
 func knownExtension(name string) bool {

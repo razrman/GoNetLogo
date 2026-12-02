@@ -54,6 +54,24 @@ func TestRobbyCompiles(t *testing.T) {
 	}
 }
 
+func TestPianorollRuns(t *testing.T) {
+	root := modelsRoot(t)
+	path := filepath.Join(root, "library", "Code Examples", "Extensions Examples", "sound", "Pianoroll.nlogox")
+	res := Check(path, Options{Timeout: 20 * time.Second, Ticks: 3, Seed: 1})
+	if !res.CompileOK {
+		t.Fatalf("stage %s: %s", res.Stage, res.Error)
+	}
+	if res.Setup != "ok" {
+		t.Fatalf("setup %s: %s", res.Setup, res.Error)
+	}
+	if res.Go != "ok" && res.Go != "stopped" {
+		t.Fatalf("go %s ticks %d: %s", res.Go, res.GoTicks, res.Error)
+	}
+	if res.GoTicks < 1 {
+		t.Fatalf("go ticks %d", res.GoTicks)
+	}
+}
+
 func TestFireRuns(t *testing.T) {
 	root := modelsRoot(t)
 	path := filepath.Join(root, "library", "Sample Models", "Earth Science", "Fire.nlogox")

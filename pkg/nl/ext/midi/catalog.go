@@ -1,0 +1,231 @@
+package midi
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"gonetlogo/pkg/nl/ext"
+	"gonetlogo/pkg/nl/ext/sound"
+)
+
+// DefaultBase is the landing-site CDN prefix that serves pianorolls/ and
+// midifiles/. A trailing slash is part of the prefix.
+const DefaultBase = "https://app.sapienexmachina.si/assets/"
+
+const maxFetch = 16 << 20
+
+// Folder names the model offers. The fallback lists are the files that
+// are known to be on the CDN. A manifest.json in the folder replaces
+// them once it has been uploaded. The bucket has no public listing.
+var fallbackFiles = map[string][]string{
+	"pianorolls": {
+		"Dardanella - R23-8.mid",
+		"Dusty.mid",
+	},
+	"midifiles": {
+		"Anders Enger Jensen - N64 Love (160 BPM D-maj).mid",
+		"SilverBell_SUP5044_eRollMIDIWexp.mid",
+	},
+}
+
+var httpClient = &http.Client{Timeout: 20 * time.Second}
+
+// Base is GONETLOGO_MIDI_BASE, then VITE_MIDI_BASE, then DefaultBase.
+// VITE_MIDI_BASE is the same variable the web UI reads, so one setting
+// covers a dev server and a dev build. A trailing slash is added.
+func Base() string {
+	for _, key := range []string{"GONETLOGO_MIDI_BASE", "VITE_MIDI_BASE"} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw != "" {
+			return withSlash(raw)
+		}
+	}
+	return DefaultBase
+}
+
+func withSlash(s string) string {
+	if strings.HasSuffix(s, "/") {
+		return s
+	}
+	return s + "/"
+}
+
+// FileURL joins the base, a folder, and a file name. Each path segment
+// is encoded, so spaces and parentheses survive the CDN. An http or
+// https name is returned unchanged.
+func FileURL(folder, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("midi:file-url expected a file name")
+	}
+	if strings.HasPrefix(name, "https://") || strings.HasPrefix(name, "http://") {
+		return name, nil
+	}
+	return joinFileURL(Base(), folder, name)
+}
+
+func joinFileURL(base, folder, name string) (string, error) {
+	folder = cleanFolder(folder)
+	if folder == "" {
+		return "", fmt.Errorf("midi:file-url expected a folder name")
+	}
+	return withSlash(base) + url.PathEscape(folder) + "/" + url.PathEscape(name), nil
+}
+
+func cleanFolder(folder string) string {
+	folder = strings.TrimSpace(folder)
+	folder = strings.Trim(folder, "/")
+	if folder == "" || strings.Contains(folder, "/") || strings.Contains(folder, "\\") || strings.Contains(folder, "..") {
+		return ""
+	}
+	return folder
+}
+
+// ListFiles returns the file names in a CDN folder. It fetches
+// <base><folder>/manifest.json. A missing manifest, or any other fetch
+// or parse failure, falls back to the built-in list for pianorolls and
+// midifiles so the model works before that JSON is uploaded.
+func ListFiles(folder string) ([]string, error) {
+	return listFilesAt(Base(), folder)
+}
+
+func listFilesAt(base, folder string) ([]string, error) {
+	folder = cleanFolder(folder)
+	if folder == "" {
+		return nil, fmt.Errorf("midi:files expected a folder name")
+	}
+	names, err := fetchManifest(withSlash(base) + url.PathEscape(folder) + "/manifest.json")
+	if err == nil && len(names) > 0 {
+		return names, nil
+	}
+	if fb, ok := fallbackFiles[folder]; ok {
+		return append([]string(nil), fb...), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("midi:files: %s", err.Error())
+	}
+	return nil, fmt.Errorf("midi:files found no files in %s", folder)
+}
+
+func fetchManifest(rawURL string) ([]string, error) {
+	body, err := httpGet(rawURL, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	return parseManifest(body)
+}
+
+func parseManifest(body []byte) ([]string, error) {
+	var wrapped struct {
+		Files []string `json:"files"`
+	}
+	if err := json.Unmarshal(body, &wrapped); err == nil && wrapped.Files != nil {
+		return cleanNames(wrapped.Files)
+	}
+	var bare []string
+	if err := json.Unmarshal(body, &bare); err != nil {
+		return nil, fmt.Errorf("manifest is not a list of file names")
+	}
+	return cleanNames(bare)
+}
+
+func cleanNames(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	for _, name := range in {
+		name = strings.TrimSpace(name)
+		if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {
+			return nil, fmt.Errorf("manifest has a bad file name %q", name)
+		}
+		out = append(out, name)
+	}
+	return out, nil
+}
+
+func httpGet(rawURL string, limit int) ([]byte, error) {
+	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
+		return nil, fmt.Errorf("refusing %q", rawURL)
+	}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "GoNetLogo")
+	res, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s returned %s", rawURL, res.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > limit {
+		return nil, fmt.Errorf("%s is larger than %d bytes", rawURL, limit)
+	}
+	return body, nil
+}
+
+// readSource loads MIDI bytes from an http(s) URL, a bundled resource,
+// or a file path. The server does the fetch. The browser never has to:
+// the primitive runs inside the model, and tests can point it at a file.
+func readSource(ctx ext.Context, src string) ([]byte, error) {
+	src = strings.TrimSpace(src)
+	if src == "" {
+		return nil, fmt.Errorf("midi:load expected a URL, resource, or file")
+	}
+	if strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "http://") {
+		body, err := httpGet(src, maxFetch)
+		if err != nil {
+			return nil, fmt.Errorf("midi:load: %s", err.Error())
+		}
+		return body, nil
+	}
+	if !strings.ContainsAny(src, `/\`) {
+		if s, ok := ctx.Resource(src); ok {
+			b, err := midiBytes(s)
+			if err != nil {
+				return nil, fmt.Errorf("midi:load: resource %q: %s", src, err.Error())
+			}
+			return b, nil
+		}
+	}
+	b, err := ctx.ReadFile(src)
+	if err != nil {
+		return nil, fmt.Errorf("midi:load: %s", err.Error())
+	}
+	return b, nil
+}
+
+func midiBytes(s string) ([]byte, error) {
+	if strings.HasPrefix(s, "MThd") {
+		return []byte(s), nil
+	}
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || !strings.HasPrefix(string(b), "MThd") {
+		return nil, fmt.Errorf("not a MIDI file")
+	}
+	return b, nil
+}
+
+// ProgramName is the General MIDI name for a program. Channel 9 is the
+// drum kit, which the model plays with sound:play-drum.
+func ProgramName(channel, program int) string {
+	if channel == 9 {
+		return "STANDARD DRUM KIT"
+	}
+	names := sound.InstrumentNames()
+	if program < 0 || program >= len(names) {
+		return names[0]
+	}
+	return names[program]
+}
