@@ -10,6 +10,7 @@ import {
   LibraryQuery,
   LoadModelFile,
   LoadModelSource,
+  SaveModel,
   client,
   PressButton,
   RunCommand,
@@ -40,6 +41,7 @@ import {
   type LibraryListing,
 } from './api'
 import { monitorLines, monitorSwatch } from './monitorLines'
+import { saveNotice } from './saveModel'
 import { playFrameSounds, silenceSounds } from './sound'
 import type { Frame, PlotView, SessionInfo, SystemDynamics, Widget, WorldView } from './types'
 import { viewUpdateChoices, viewUpdatesFromModel, type ViewUpdates } from './viewUpdates'
@@ -80,6 +82,15 @@ import { arrangeWidgetDocument, geometryUsable, layoutForModel, layoutPaneWidth,
 
 type CreateResult = { createSession: SessionInfo }
 type FileResult = { loadModelFile: SessionInfo }
+type SaveResult = {
+  saveModel: {
+    path: string
+    modelName: string
+    copied: string[]
+    skipped: string[]
+    session: SessionInfo
+  }
+}
 type SourceResult = { loadModelSource: SessionInfo }
 type LibraryResult = { library: LibraryListing }
 type CodeResult = { setCode: { ok: boolean; error: string | null; session?: { procedures: string[] } } }
@@ -103,6 +114,7 @@ type CommandResult = { runCommand: { ok: boolean; output: string | null; error: 
 export function App() {
   const [, createSession] = useMutation<CreateResult>(CreateSession)
   const [, loadModelFile] = useMutation<FileResult>(LoadModelFile)
+  const [, saveModelMut] = useMutation<SaveResult>(SaveModel)
   const [, loadModelSource] = useMutation<SourceResult>(LoadModelSource)
   const [, setCodeMut] = useMutation<CodeResult>(SetCode)
   const [, setWidgetYamlMut] = useMutation<WidgetYAMLResult>(SetWidgetYAML)
@@ -524,6 +536,28 @@ export function App() {
     if (res.data?.setCode.ok) appliedCode.current = code
     const nextProcedures = res.data?.setCode.session?.procedures
     if (res.data?.setCode.ok && nextProcedures) setProcedures(nextProcedures)
+  }
+
+  async function saveModel() {
+    if (!sessionId) return
+    if (code !== appliedCode.current) {
+      const proceed = window.confirm('The Code tab has edits that have not been applied. The saved file will contain the last applied code.')
+      if (!proceed) return
+    }
+    const res = await saveModelMut({ id: sessionId })
+    if (res.error) {
+      const message = res.error.message.replace(/^\[GraphQL\]\s*/i, '').trim()
+      if (!reportDisconnect(message)) setBanner(message)
+      return
+    }
+    const saved = res.data?.saveModel
+    if (!saved) {
+      setBanner('Could not save the model')
+      return
+    }
+    applyOpenedModel(saved.session)
+    writeLastModelPath(saved.path)
+    setBanner(saveNotice(saved.modelName, saved.skipped))
   }
 
   async function downloadModel() {
@@ -1091,7 +1125,16 @@ export function App() {
             className="open-model"
             type="button"
             disabled={!sessionId}
-            title="Save the model, including applied code, widgets, the view, and the info tab"
+            title="Save into GoNetLogo Models. A model opened from there is updated in place. Any other model is saved as a new Name (1) file."
+            onClick={() => void saveModel()}
+          >
+            Save
+          </button>
+          <button
+            className="open-model"
+            type="button"
+            disabled={!sessionId}
+            title="Download the model, including applied code, widgets, the view, and the info tab"
             onClick={() => void downloadModel()}
           >
             Download

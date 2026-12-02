@@ -198,6 +198,7 @@ type ComplexityRoot struct {
 		LoadModelSource     func(childComplexity int, sessionID string, filename string, source string) int
 		PressButton         func(childComplexity int, sessionID string, index int) int
 		RunCommand          func(childComplexity int, sessionID string, text string) int
+		SaveModel           func(childComplexity int, sessionID string) int
 		SetChooser          func(childComplexity int, sessionID string, index int, current int) int
 		SetCode             func(childComplexity int, sessionID string, code string) int
 		SetDynamics         func(childComplexity int, sessionID string, definition string) int
@@ -274,6 +275,14 @@ type ComplexityRoot struct {
 		Session       func(childComplexity int, id string) int
 		WidgetYaml    func(childComplexity int, sessionID string) int
 		WorldSettings func(childComplexity int, sessionID string) int
+	}
+
+	SaveModelResult struct {
+		Copied    func(childComplexity int) int
+		ModelName func(childComplexity int) int
+		Path      func(childComplexity int) int
+		Session   func(childComplexity int) int
+		Skipped   func(childComplexity int) int
 	}
 
 	Session struct {
@@ -460,6 +469,7 @@ type MutationResolver interface {
 	LoadModel(ctx context.Context, sessionID string, model string) (*model.Session, error)
 	LoadModelSource(ctx context.Context, sessionID string, filename string, source string) (*model.Session, error)
 	LoadModelFile(ctx context.Context, sessionID string, path string) (*model.Session, error)
+	SaveModel(ctx context.Context, sessionID string) (*model.SaveModelResult, error)
 	SetCode(ctx context.Context, sessionID string, code string) (*model.CompileResult, error)
 	SetWidgets(ctx context.Context, sessionID string, text string) (*model.CompileResult, error)
 	SetWidgetYaml(ctx context.Context, sessionID string, yaml string) (*model.WidgetEditResult, error)
@@ -1302,6 +1312,18 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.Mutation.RunCommand(childComplexity, args["sessionId"].(string), args["text"].(string)), true
 
+	case "Mutation.saveModel":
+		if e.complexity.Mutation.SaveModel == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_saveModel_args(context.TODO(), rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.SaveModel(childComplexity, args["sessionId"].(string)), true
+
 	case "Mutation.setChooser":
 		if e.complexity.Mutation.SetChooser == nil {
 			break
@@ -1827,6 +1849,41 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.Query.WorldSettings(childComplexity, args["sessionId"].(string)), true
+
+	case "SaveModelResult.copied":
+		if e.complexity.SaveModelResult.Copied == nil {
+			break
+		}
+
+		return e.complexity.SaveModelResult.Copied(childComplexity), true
+
+	case "SaveModelResult.modelName":
+		if e.complexity.SaveModelResult.ModelName == nil {
+			break
+		}
+
+		return e.complexity.SaveModelResult.ModelName(childComplexity), true
+
+	case "SaveModelResult.path":
+		if e.complexity.SaveModelResult.Path == nil {
+			break
+		}
+
+		return e.complexity.SaveModelResult.Path(childComplexity), true
+
+	case "SaveModelResult.session":
+		if e.complexity.SaveModelResult.Session == nil {
+			break
+		}
+
+		return e.complexity.SaveModelResult.Session(childComplexity), true
+
+	case "SaveModelResult.skipped":
+		if e.complexity.SaveModelResult.Skipped == nil {
+			break
+		}
+
+		return e.complexity.SaveModelResult.Skipped(childComplexity), true
 
 	case "Session.code":
 		if e.complexity.Session.Code == nil {
@@ -3000,6 +3057,19 @@ type Query {
   modelFile(sessionId: ID!): ModelFile!
 }
 
+"""The file written into models/gnl by saveModel."""
+type SaveModelResult {
+  """Path relative to the models directory, always under gnl/."""
+  path: String!
+  """File name, including its extension."""
+  modelName: String!
+  """Companion files copied next to the new model."""
+  copied: [String!]!
+  """Relative files that were not copied. gnl has no subfolders."""
+  skipped: [String!]!
+  session: Session!
+}
+
 """A model file the browser can save."""
 type ModelFile {
   """File name, including .nlogo, .nlogox, .nlogo3d, or .nlogox3d."""
@@ -3047,6 +3117,15 @@ type Mutation {
   A .nlogo, .nlogox, .nlogo3d, or .nlogox3d file is accepted.
   """
   loadModelFile(sessionId: ID!, path: String!): Session!
+  """
+  Write the loaded model into models/gnl. A model opened from gnl is
+  saved in place. Any other model is a new file, Name (1), Name (2), ...,
+  using the lowest free number. A name that already ends in (N) continues
+  as (N+1), not Name (N) (1). library/ is never written, and an existing
+  gnl file is not overwritten except for that in-place save.
+  Code typed but not applied is not included.
+  """
+  saveModel(sessionId: ID!): SaveModelResult!
   setCode(sessionId: ID!, code: String!): CompileResult!
   """
   Replace the interface from the Widgets tab text and rebuild the side panel.
@@ -4018,6 +4097,21 @@ func (ec *executionContext) field_Mutation_runCommand_args(ctx context.Context, 
 		}
 	}
 	args["text"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_saveModel_args(ctx context.Context, rawArgs map[string]interface{}) (map[string]interface{}, error) {
+	var err error
+	args := map[string]interface{}{}
+	var arg0 string
+	if tmp, ok := rawArgs["sessionId"]; ok {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sessionId"))
+		arg0, err = ec.unmarshalNID2string(ctx, tmp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args["sessionId"] = arg0
 	return args, nil
 }
 
@@ -9763,6 +9857,73 @@ func (ec *executionContext) fieldContext_Mutation_loadModelFile(ctx context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_saveModel(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_saveModel(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().SaveModel(rctx, fc.Args["sessionId"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.SaveModelResult)
+	fc.Result = res
+	return ec.marshalNSaveModelResult2ᚖgonetlogoᚋbackendᚋgraphᚋmodelᚐSaveModelResult(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_saveModel(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "path":
+				return ec.fieldContext_SaveModelResult_path(ctx, field)
+			case "modelName":
+				return ec.fieldContext_SaveModelResult_modelName(ctx, field)
+			case "copied":
+				return ec.fieldContext_SaveModelResult_copied(ctx, field)
+			case "skipped":
+				return ec.fieldContext_SaveModelResult_skipped(ctx, field)
+			case "session":
+				return ec.fieldContext_SaveModelResult_session(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type SaveModelResult", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_saveModel_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_setCode(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Mutation_setCode(ctx, field)
 	if err != nil {
@@ -13877,6 +14038,278 @@ func (ec *executionContext) fieldContext_Query___schema(_ context.Context, field
 				return ec.fieldContext___Schema_directives(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type __Schema", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SaveModelResult_path(ctx context.Context, field graphql.CollectedField, obj *model.SaveModelResult) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SaveModelResult_path(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Path, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SaveModelResult_path(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SaveModelResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SaveModelResult_modelName(ctx context.Context, field graphql.CollectedField, obj *model.SaveModelResult) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SaveModelResult_modelName(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.ModelName, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SaveModelResult_modelName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SaveModelResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SaveModelResult_copied(ctx context.Context, field graphql.CollectedField, obj *model.SaveModelResult) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SaveModelResult_copied(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Copied, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]string)
+	fc.Result = res
+	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SaveModelResult_copied(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SaveModelResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SaveModelResult_skipped(ctx context.Context, field graphql.CollectedField, obj *model.SaveModelResult) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SaveModelResult_skipped(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Skipped, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]string)
+	fc.Result = res
+	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SaveModelResult_skipped(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SaveModelResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SaveModelResult_session(ctx context.Context, field graphql.CollectedField, obj *model.SaveModelResult) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SaveModelResult_session(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Session, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(model.Session)
+	fc.Result = res
+	return ec.marshalNSession2gonetlogoᚋbackendᚋgraphᚋmodelᚐSession(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SaveModelResult_session(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SaveModelResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Session_id(ctx, field)
+			case "modelName":
+				return ec.fieldContext_Session_modelName(ctx, field)
+			case "code":
+				return ec.fieldContext_Session_code(ctx, field)
+			case "widgetText":
+				return ec.fieldContext_Session_widgetText(ctx, field)
+			case "procedures":
+				return ec.fieldContext_Session_procedures(ctx, field)
+			case "info":
+				return ec.fieldContext_Session_info(ctx, field)
+			case "modelDir":
+				return ec.fieldContext_Session_modelDir(ctx, field)
+			case "ticks":
+				return ec.fieldContext_Session_ticks(ctx, field)
+			case "ticksStarted":
+				return ec.fieldContext_Session_ticksStarted(ctx, field)
+			case "tps":
+				return ec.fieldContext_Session_tps(ctx, field)
+			case "timer":
+				return ec.fieldContext_Session_timer(ctx, field)
+			case "frameRateCap":
+				return ec.fieldContext_Session_frameRateCap(ctx, field)
+			case "droppedFrames":
+				return ec.fieldContext_Session_droppedFrames(ctx, field)
+			case "droppedSlow":
+				return ec.fieldContext_Session_droppedSlow(ctx, field)
+			case "publishedFps":
+				return ec.fieldContext_Session_publishedFps(ctx, field)
+			case "running":
+				return ec.fieldContext_Session_running(ctx, field)
+			case "speed":
+				return ec.fieldContext_Session_speed(ctx, field)
+			case "notes":
+				return ec.fieldContext_Session_notes(ctx, field)
+			case "log":
+				return ec.fieldContext_Session_log(ctx, field)
+			case "hasOutput":
+				return ec.fieldContext_Session_hasOutput(ctx, field)
+			case "output":
+				return ec.fieldContext_Session_output(ctx, field)
+			case "outputPartial":
+				return ec.fieldContext_Session_outputPartial(ctx, field)
+			case "widgets":
+				return ec.fieldContext_Session_widgets(ctx, field)
+			case "world":
+				return ec.fieldContext_Session_world(ctx, field)
+			case "dynamics":
+				return ec.fieldContext_Session_dynamics(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Session", field.Name)
 		},
 	}
 	return fc, nil
@@ -23391,6 +23824,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "saveModel":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_saveModel(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "setCode":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_setCode(ctx, field)
@@ -24056,6 +24496,65 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___schema(ctx, field)
 			})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var saveModelResultImplementors = []string{"SaveModelResult"}
+
+func (ec *executionContext) _SaveModelResult(ctx context.Context, sel ast.SelectionSet, obj *model.SaveModelResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, saveModelResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SaveModelResult")
+		case "path":
+			out.Values[i] = ec._SaveModelResult_path(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelName":
+			out.Values[i] = ec._SaveModelResult_modelName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "copied":
+			out.Values[i] = ec._SaveModelResult_copied(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "skipped":
+			out.Values[i] = ec._SaveModelResult_skipped(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "session":
+			out.Values[i] = ec._SaveModelResult_session(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -26206,6 +26705,20 @@ func (ec *executionContext) marshalNPlotView2ᚕgonetlogoᚋbackendᚋgraphᚋmo
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalNSaveModelResult2gonetlogoᚋbackendᚋgraphᚋmodelᚐSaveModelResult(ctx context.Context, sel ast.SelectionSet, v model.SaveModelResult) graphql.Marshaler {
+	return ec._SaveModelResult(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNSaveModelResult2ᚖgonetlogoᚋbackendᚋgraphᚋmodelᚐSaveModelResult(ctx context.Context, sel ast.SelectionSet, v *model.SaveModelResult) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._SaveModelResult(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNSession2gonetlogoᚋbackendᚋgraphᚋmodelᚐSession(ctx context.Context, sel ast.SelectionSet, v model.Session) graphql.Marshaler {

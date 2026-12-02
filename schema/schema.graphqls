@@ -29,6 +29,19 @@ type Query {
   modelFile(sessionId: ID!): ModelFile!
 }
 
+"""The file written into models/gnl by saveModel."""
+type SaveModelResult {
+  """Path relative to the models directory, always under gnl/."""
+  path: String!
+  """File name, including its extension."""
+  modelName: String!
+  """Companion files copied next to the new model."""
+  copied: [String!]!
+  """Relative files that were not copied. gnl has no subfolders."""
+  skipped: [String!]!
+  session: Session!
+}
+
 """A model file the browser can save."""
 type ModelFile {
   """File name, including .nlogo, .nlogox, .nlogo3d, or .nlogox3d."""
@@ -76,6 +89,15 @@ type Mutation {
   A .nlogo, .nlogox, .nlogo3d, or .nlogox3d file is accepted.
   """
   loadModelFile(sessionId: ID!, path: String!): Session!
+  """
+  Write the loaded model into models/gnl. A model opened from gnl is
+  saved in place. Any other model is a new file, Name (1), Name (2), ...,
+  using the lowest free number. A name that already ends in (N) continues
+  as (N+1), not Name (N) (1). library/ is never written, and an existing
+  gnl file is not overwritten except for that in-place save.
+  Code typed but not applied is not included.
+  """
+  saveModel(sessionId: ID!): SaveModelResult!
   setCode(sessionId: ID!, code: String!): CompileResult!
   """
   Replace the interface from the Widgets tab text and rebuild the side panel.

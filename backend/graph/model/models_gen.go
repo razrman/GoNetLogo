@@ -264,6 +264,19 @@ type PlotView struct {
 type Query struct {
 }
 
+// The file written into models/gnl by saveModel.
+type SaveModelResult struct {
+	// Path relative to the models directory, always under gnl/.
+	Path string `json:"path"`
+	// File name, including its extension.
+	ModelName string `json:"modelName"`
+	// Companion files copied next to the new model.
+	Copied []string `json:"copied"`
+	// Relative files that were not copied. gnl has no subfolders.
+	Skipped []string `json:"skipped"`
+	Session Session  `json:"session"`
+}
+
 type Session struct {
 	ID        string `json:"id"`
 	ModelName string `json:"modelName"`

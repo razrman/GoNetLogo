@@ -70,6 +70,25 @@ func (r *mutationResolver) LoadModelFile(ctx context.Context, sessionID string, 
 	return s.Session(), nil
 }
 
+// SaveModel is the resolver for the saveModel field.
+func (r *mutationResolver) SaveModel(ctx context.Context, sessionID string) (*model.SaveModelResult, error) {
+	s, err := r.session(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := s.SaveGNL()
+	if err != nil {
+		return nil, err
+	}
+	return &model.SaveModelResult{
+		Path:      saved.Path,
+		ModelName: saved.Name,
+		Copied:    saved.Copied,
+		Skipped:   saved.Skipped,
+		Session:   *s.Session(),
+	}, nil
+}
+
 // SetCode is the resolver for the setCode field.
 func (r *mutationResolver) SetCode(ctx context.Context, sessionID string, code string) (*model.CompileResult, error) {
 	s, err := r.session(sessionID)

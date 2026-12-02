@@ -222,6 +222,18 @@ export const LoadModelFile = `
   }
 `
 
+export const SaveModel = `
+  mutation SaveModel($id: ID!) {
+    saveModel(sessionId: $id) {
+      path
+      modelName
+      copied
+      skipped
+      session {${openedModelFields}}
+    }
+  }
+`
+
 export const LoadModelSource = `
   mutation LoadModelSource($id: ID!, $filename: String!, $source: String!) {
     loadModelSource(sessionId: $id, filename: $filename, source: $source) {${openedModelFields}}
