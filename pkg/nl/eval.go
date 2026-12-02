@@ -115,12 +115,12 @@ type VM struct {
 	UpdatesOnTicks bool
 	// viewHook copies the world for the UI. It runs with World.mu held
 	// and must not lock the world again.
-	viewHook  func()
-	timer     time.Time
-	scopePool []*scope
-	tasks     int
-	plots     *plotMgr
-	errMsgs   []string
+	viewHook func()
+	timer      time.Time
+	scopePool  []*scope
+	tasks      int
+	plots      *plotMgr
+	errMsgs    []string
 
 	// halt is set by the UI. The interpreter polls it between commands.
 	halt atomic.Bool
@@ -342,8 +342,28 @@ func (vm *VM) RunStatements(stmts []Stmt) (err error) {
 
 func (vm *VM) runStatements(stmts []Stmt) (err error) {
 	defer vm.recover(&err, nil)
-	vm.execStmts(stmts)
+	vm.inCommandScope(stmts, func() { vm.execStmts(stmts) })
 	return nil
+}
+
+// inCommandScope gives a button or command-center list its own let scope.
+// NetLogo allows let in both places. A procedure already opens a scope
+// when its body needs one; this covers commands that are not a procedure.
+func (vm *VM) inCommandScope(stmts []Stmt, fn func()) {
+	if vm == nil || fn == nil || !directLets(stmts) {
+		if fn != nil {
+			fn()
+		}
+		return
+	}
+	saved := vm.scope
+	sc := vm.allocScope(saved)
+	vm.scope = sc
+	defer func() {
+		vm.scope = saved
+		vm.freeScope(sc)
+	}()
+	fn()
 }
 
 // Eval evaluates one reporter in the current context.
@@ -1439,23 +1459,30 @@ func (vm *VM) RunCompiled(stmts []Stmt) (stopped bool, err error) {
 // RunCompiled, so stop still aborts the button.
 func (vm *VM) runStmts(stmts []Stmt) (stopped bool, err error) {
 	defer vm.recover(&err, &stopped)
-	for _, s := range stmts {
-		if c, ok := s.(*cmdStmt); ok {
-			if proc := vm.Prog.Proc(c.Name); proc != nil && !proc.IsReporter {
-				args := vm.evalAll(c.Args, c.Pos)
-				st, e := vm.callCmd(proc, args)
-				if e != nil {
-					return false, e
-				}
-				if st {
-					return true, nil
-				}
-				continue
+	vm.inCommandScope(stmts, func() {
+		for _, s := range stmts {
+			if stopped || err != nil {
+				return
 			}
+			if c, ok := s.(*cmdStmt); ok {
+				if proc := vm.Prog.Proc(c.Name); proc != nil && !proc.IsReporter {
+					args := vm.evalAll(c.Args, c.Pos)
+					st, e := vm.callCmd(proc, args)
+					if e != nil {
+						err = e
+						return
+					}
+					if st {
+						stopped = true
+						return
+					}
+					continue
+				}
+			}
+			vm.execStmt(s)
 		}
-		vm.execStmt(s)
-	}
-	return false, nil
+	})
+	return stopped, err
 }
 
 func (vm *VM) requireObserver(pos Pos, what string) {
