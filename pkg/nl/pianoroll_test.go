@@ -36,7 +36,7 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
 	t.Setenv("VITE_MIDI_BASE", "")
 	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
-	model := loadModel(t, "gnl/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
+	model := loadModel(t, "gnl/Pianoroll.nlogox")
 	vm, err := model.NewVM(1)
 	if err != nil {
 		t.Fatalf("compile: %v", err)
@@ -120,7 +120,7 @@ func TestPianorollTrackVoices(t *testing.T) {
 	t.Setenv("VITE_MIDI_BASE", "")
 	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
 
-	model := loadModel(t, "gnl/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
+	model := loadModel(t, "gnl/Pianoroll.nlogox")
 	vm, err := model.NewVM(1)
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestPianorollFolderSwitch(t *testing.T) {
 	t.Setenv("VITE_MIDI_BASE", "")
 	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
 
-	model := loadModel(t, "gnl/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
+	model := loadModel(t, "gnl/Pianoroll.nlogox")
 	vm, err := model.NewVM(1)
 	if err != nil {
 		t.Fatalf("compile: %v", err)
@@ -308,7 +308,7 @@ func TestPianorollStopsAtEnd(t *testing.T) {
 	t.Setenv("VITE_MIDI_BASE", "")
 	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
 
-	model := loadModel(t, "gnl/Code Examples/Extensions Examples/sound/Pianoroll.nlogox")
+	model := loadModel(t, "gnl/Pianoroll.nlogox")
 	vm, err := model.NewVM(1)
 	if err != nil {
 		t.Fatalf("compile: %v", err)

@@ -2,7 +2,7 @@
 # Build manifest.json for a MIDI folder and upload that JSON only.
 #
 # The landing bucket does not list its keys to the browser. Pianoroll
-# (models/gnl/Code Examples/Extensions Examples/sound/Pianoroll.nlogox)
+# (models/gnl/Pianoroll.nlogox)
 # fetches assets/<folder>/manifest.json. This script reads the keys with
 # the AWS CLI and uploads the list. It does not upload MIDI files.
 #

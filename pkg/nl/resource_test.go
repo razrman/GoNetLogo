@@ -137,7 +137,7 @@ func xmlEscape(s string) string {
 }
 
 func TestBeatboxRuns(t *testing.T) {
-	m := loadModel(t, "gnl/Code Examples/Extensions Examples/sound/Beatbox.nlogox")
+	m := loadModel(t, "gnl/Beatbox.nlogox")
 	if len(m.Resources) < 4 {
 		t.Fatalf("resources %d", len(m.Resources))
 	}
