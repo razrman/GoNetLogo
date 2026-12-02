@@ -508,6 +508,10 @@ func (vm *VM) primCmd(name string, args []Value, pos Pos) error {
 	case "display":
 		vm.DisplayOn = true
 		vm.showViewLocked()
+		// Count only this command. The snapshot taken when a button
+		// returns is not a display, so a go that merely returns does
+		// not become a view update.
+		vm.displayGen.Add(1)
 	case "no-display":
 		// Freeze the world as it is, then stop further view updates.
 		vm.showViewLocked()
