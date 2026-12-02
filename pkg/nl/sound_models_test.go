@@ -6,7 +6,7 @@ import (
 )
 
 // Models in the library that declare the sound or table extension, plus
-// the GoNetLogo models under gnl/. Each one is compiled, then its
+// the GoNetLogo models in gnl/. Each one is compiled, then its
 // setup (or the procedure that stands in for setup) and a few steps are run.
 func TestSoundAndTableModels(t *testing.T) {
 	models := []struct {
@@ -23,8 +23,8 @@ func TestSoundAndTableModels(t *testing.T) {
 		{"Sound Workbench", "library/Code Examples/Extensions Examples/sound/Sound Workbench.nlogox", []string{"startup", "play"}},
 		{"Percussion Workbench", "library/Code Examples/Extensions Examples/sound/Percussion Workbench.nlogox", []string{"startup", "play"}},
 		{"Table Example", "library/Code Examples/Extensions Examples/table/Table Example.nlogox", []string{"test1"}},
-		{"Bitmap Example", "gnl/gonetlogotest/Bitmap Example.nlogox", []string{"setup", "show-gray", "show-scaled", "show-channel", "show-difference", "show-drawing", "show-view"}},
-		{"Kelly Criterion", "gnl/gonetlogotest/Kelly Criterion.nlogox", []string{"setup", "go", "go", "go"}},
+		{"Bitmap Example", "gnl/Bitmap Example.nlogox", []string{"setup", "show-gray", "show-scaled", "show-channel", "show-difference", "show-drawing", "show-view"}},
+		{"Kelly Criterion", "gnl/Kelly Criterion.nlogox", []string{"setup", "go", "go", "go"}},
 	}
 	for _, m := range models {
 		t.Run(m.name, func(t *testing.T) {

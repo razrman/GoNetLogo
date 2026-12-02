@@ -125,6 +125,10 @@ type VM struct {
 	tasks      int
 	plots      *plotMgr
 	errMsgs    []string
+	// choosers holds dropdown options a model set at runtime.
+	// chooserHooks names the command to run when the UI changes that chooser.
+	choosers     map[string]ChooserList
+	chooserHooks map[string]string
 
 	// halt is set by the UI. The interpreter polls it between commands.
 	halt atomic.Bool

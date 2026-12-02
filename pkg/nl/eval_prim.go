@@ -107,6 +107,16 @@ func (vm *VM) primCmd(name string, args []Value, pos Pos) error {
 		vm.clearOutput()
 		vm.clearAllPlots()
 		vm.sweepDeadEveryTimers()
+	case "set-chooser-items":
+		if args[0].K != KindString {
+			return fmt.Errorf("set-chooser-items expected a chooser name, got %s", args[0].TypeName())
+		}
+		return vm.setChooserItems(args[0].S, args[1])
+	case "on-chooser":
+		if args[0].K != KindString || args[1].K != KindString {
+			return fmt.Errorf("on-chooser expected a chooser name and a procedure name")
+		}
+		return vm.onChooser(args[0].S, args[1].S)
 	case "clear-turtles", "ct":
 		vm.requireObserver(pos, "clear-turtles")
 		w.ClearTurtles()
@@ -900,7 +910,14 @@ func layoutTurtles(agents Value, cmd string) ([]*Turtle, error) {
 func (vm *VM) layoutCircle(agents, radius Value) error {
 	var live []Agent
 	if agents.K == KindAgentset && agents.Set != nil {
-		live = agents.Set.Alive()
+		// An agentset is in random order, and a new order each time it
+		// is walked. A list, such as sort of turtles, keeps its order.
+		// Who order is stable, so a circle of who numbers never changes
+		// and Planarity's while [solved?] [ scramble ] does not end.
+		if vm.World == nil {
+			return fmt.Errorf("layout-circle found no world")
+		}
+		live = vm.World.shuffledLive(agents.Set)
 	} else if agents.K == KindList {
 		// sort of an agentset is a list. NetLogo's layout-circle accepts
 		// that list, and several Models Library files pass it.

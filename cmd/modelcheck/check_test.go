@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +53,37 @@ func TestRobbyCompiles(t *testing.T) {
 	}
 	if res.Setup != "not-run" || res.Go != "not-run" {
 		t.Fatalf("skip-run still ran: setup %s go %s", res.Setup, res.Go)
+	}
+}
+
+func TestPianorollRuns(t *testing.T) {
+	// setup fills the file menu from the folder manifest. Point that fetch
+	// at a local server so the checker does not wait on the public CDN.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/assets/pianorolls/manifest.json" {
+			_, _ = w.Write([]byte(`{"files":["short.mid"]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+	root := modelsRoot(t)
+	path := filepath.Join(root, "gnl", "Pianoroll.nlogox")
+	res := Check(path, Options{Timeout: 20 * time.Second, Ticks: 3, Seed: 1})
+	if !res.CompileOK {
+		t.Fatalf("stage %s: %s", res.Stage, res.Error)
+	}
+	if res.Setup != "ok" {
+		t.Fatalf("setup %s: %s", res.Setup, res.Error)
+	}
+	if res.Go != "ok" && res.Go != "stopped" {
+		t.Fatalf("go %s ticks %d: %s", res.Go, res.GoTicks, res.Error)
+	}
+	if res.GoTicks < 1 {
+		t.Fatalf("go ticks %d", res.GoTicks)
 	}
 }
 

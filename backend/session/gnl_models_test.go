@@ -27,30 +27,40 @@ func TestGoNetLogoModelsLoadBesideStockLibrary(t *testing.T) {
 		}
 	}
 
-	gnl, err := ListFolder("gnl/gonetlogotest")
+	gnl, err := ListFolder("gnl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sawBitmap := false
+	want := map[string]bool{
+		"gnl/Beatbox.nlogox":         false,
+		"gnl/Bitmap Example.nlogox":  false,
+		"gnl/Kelly Criterion.nlogox": false,
+		"gnl/Pianoroll.nlogox":       false,
+	}
 	for _, entry := range gnl.Entries {
-		if entry.Path == "gnl/gonetlogotest/Bitmap Example.nlogox" && !entry.Directory {
-			sawBitmap = true
+		if entry.Directory {
+			t.Fatalf("gnl is not flat: %+v", entry)
+		}
+		if _, ok := want[entry.Path]; ok {
+			want[entry.Path] = true
 		}
 	}
-	if !sawBitmap {
-		t.Fatalf("gnl entries %+v", gnl.Entries)
+	for path, saw := range want {
+		if !saw {
+			t.Fatalf("missing %s in %+v", path, gnl.Entries)
+		}
 	}
 
 	s := newSession()
 	t.Cleanup(s.Close)
-	const bitmap = "gnl/gonetlogotest/Bitmap Example.nlogox"
+	const bitmap = "gnl/Bitmap Example.nlogox"
 	if err := s.LoadModel(bitmap); err == nil {
 		t.Fatal("LoadModel opened a gnl path; that call is for embedded demos")
 	}
 	if err := s.LoadModelFile(bitmap); err != nil {
 		t.Fatal(err)
 	}
-	if s.vm == nil || !strings.HasSuffix(strings.ReplaceAll(s.vm.ModelDir, "\\", "/"), "gnl/gonetlogotest") {
+	if s.vm == nil || !strings.HasSuffix(strings.ReplaceAll(s.vm.ModelDir, "\\", "/"), "/gnl") {
 		t.Fatalf("model dir %q", s.vm.ModelDir)
 	}
 	if _, err := s.RunCommand("setup"); err != nil {
@@ -63,10 +73,13 @@ func TestGoNetLogoModelsLoadBesideStockLibrary(t *testing.T) {
 
 	beat := newSession()
 	t.Cleanup(beat.Close)
-	if err := beat.LoadModelFile("gnl/Code Examples/Extensions Examples/sound/Beatbox.nlogox"); err != nil {
+	if err := beat.LoadModelFile("gnl/Beatbox.nlogox"); err != nil {
 		t.Fatal(err)
 	}
-	if beat.vm == nil || !strings.HasSuffix(strings.ReplaceAll(beat.vm.ModelDir, "\\", "/"), "gnl/Code Examples/Extensions Examples/sound") {
+	if beat.vm == nil || !strings.HasSuffix(strings.ReplaceAll(beat.vm.ModelDir, "\\", "/"), "/gnl") {
 		t.Fatalf("beatbox dir %q", beat.vm.ModelDir)
+	}
+	if _, err := beat.RunCommand(`resource:get "funk1"`); err != nil {
+		t.Fatal(err)
 	}
 }

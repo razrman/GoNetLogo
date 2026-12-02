@@ -280,7 +280,9 @@ func init() {
 
 var commands = map[string]primSpec{
 	"clear-all": {argc: 0}, "ca": {argc: 0},
-	"clear-turtles": {argc: 0}, "ct": {argc: 0},
+	"set-chooser-items": {argc: 2},
+	"on-chooser":        {argc: 2},
+	"clear-turtles":     {argc: 0}, "ct": {argc: 0},
 	"clear-patches": {argc: 0}, "cp": {argc: 0},
 	"clear-globals":                 {argc: 0},
 	"clear-links":                   {argc: 0},

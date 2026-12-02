@@ -44,7 +44,7 @@ func TestLibraryRootListsBothCollections(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sample, "Fire.nlogox"), []byte("<model></model>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gnl := filepath.Join(dir, "gnl", "gonetlogotest")
+	gnl := filepath.Join(dir, "gnl")
 	if err := os.MkdirAll(gnl, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +88,11 @@ func TestLibraryRootListsBothCollections(t *testing.T) {
 		t.Fatalf("entry path %q", listed.Library.Entries[0].Path)
 	}
 
-	c.MustPost(`query($path: String) { library(path: $path) { path parent available entries { name path directory } } }`, &listed, client.Var("path", "gnl/gonetlogotest"))
-	if listed.Library.Path != "gnl/gonetlogotest" || listed.Library.Parent == nil || *listed.Library.Parent != "gnl" {
+	c.MustPost(`query($path: String) { library(path: $path) { path parent available entries { name path directory } } }`, &listed, client.Var("path", "gnl"))
+	if listed.Library.Path != "gnl" || listed.Library.Parent == nil || *listed.Library.Parent != "" {
 		t.Fatalf("gnl %+v", listed.Library)
 	}
-	if len(listed.Library.Entries) != 1 || listed.Library.Entries[0].Path != "gnl/gonetlogotest/Bitmap Example.nlogox" || listed.Library.Entries[0].Directory {
+	if len(listed.Library.Entries) != 1 || listed.Library.Entries[0].Path != "gnl/Bitmap Example.nlogox" || listed.Library.Entries[0].Directory {
 		t.Fatalf("gnl entries %+v", listed.Library.Entries)
 	}
 }

@@ -13,7 +13,7 @@ These `.nlogo` files are the programs GoNetLogo embeds. The server reads model f
 | `plot.nlogo` | Original plot demo. One plot follows turtle counts; another draws a fixed-range wave. |
 | `Robby the Robot.nlogo` | Unmodified NetLogo Models Library sample. See the credit and license below. |
 | `library/` | Unmodified snapshot of the NetLogo Models Library, commit `bf0626a89358b48494066862843a91f36f2556cf` (2026-10-20) of https://github.com/NetLogo/models. `library/README.md` is that repository's readme. `library.sha256` is the checksum of every file under `library/`. |
-| `gnl/` | GoNetLogo models. A modified copy of a stock model keeps the stock file's relative path. |
+| `gnl/` | GoNetLogo models. Each file sits directly in this folder, with any companion file beside it. |
 
 `Robby the Robot.nlogo` stays in this directory so anything that opens `models/Robby the Robot.nlogo` keeps working. The same model in the library snapshot is `library/Sample Models/Computer Science/Robby the Robot.nlogox`.
 
@@ -23,9 +23,10 @@ GoNetLogo models live under `gnl/` so `library/` can stay byte-for-byte upstream
 
 | Path | What it is |
 | --- | --- |
-| `gnl/Code Examples/Extensions Examples/sound/Beatbox.nlogox` | Stock Beatbox plus the funk1, reggae1, bossa1, boombap1, shuffle1, and disco1 beats, and the chooser entries that load them. |
-| `gnl/gonetlogotest/Bitmap Example.nlogox` | Bitmap extension example. `swatch.png` sits beside it. |
-| `gnl/gonetlogotest/Kelly Criterion.nlogox` | Kelly betting model. |
+| `gnl/Beatbox.nlogox` | Stock Beatbox plus the funk1, reggae1, bossa1, boombap1, shuffle1, and disco1 beats, stored in the file as resources. |
+| `gnl/Pianoroll.nlogox` | Falling-note MIDI player. It is a GoNetLogo model, not part of the upstream library. |
+| `gnl/Bitmap Example.nlogox` | Bitmap extension example. `swatch.png` sits beside it. |
+| `gnl/Kelly Criterion.nlogox` | Kelly betting model. |
 
 ## Robby the Robot
 

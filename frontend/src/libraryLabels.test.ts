@@ -15,18 +15,21 @@ test('the models root names both collections', () => {
 
 test('nested folders keep their path and file names drop the model extension', () => {
   assert.equal(libraryTitle('library/Sample Models/Art'), 'Sample Models/Art')
-  assert.equal(libraryTitle('gnl/Code Examples/Extensions Examples/sound'), 'Code Examples/Extensions Examples/sound')
-  assert.equal(showLibraryPath('gnl/gonetlogotest'), true)
+  assert.equal(showLibraryPath('library/Sample Models/Art'), true)
   assert.equal(
     libraryEntryLabel({
       name: 'Beatbox.nlogox',
-      path: 'gnl/Code Examples/Extensions Examples/sound/Beatbox.nlogox',
+      path: 'gnl/Beatbox.nlogox',
       directory: false,
     }),
     'Beatbox',
   )
   assert.equal(
-    libraryEntryLabel({ name: 'gonetlogotest', path: 'gnl/gonetlogotest', directory: true }),
-    'gonetlogotest/',
+    libraryEntryLabel({
+      name: 'Pianoroll.nlogox',
+      path: 'gnl/Pianoroll.nlogox',
+      directory: false,
+    }),
+    'Pianoroll',
   )
 })
