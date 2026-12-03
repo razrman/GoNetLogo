@@ -130,9 +130,21 @@ to rewind-music
   draw-keyboard
 end
 
+;; The folder chooser shows group labels. midi:files and midi:file-url
+;; take the CDN directory midi/<slug>.
+to-report midi-folder
+  if folder = "fox trot" [ report "midi/foxtrot" ]
+  if folder = "jazz" [ report "midi/jazz" ]
+  if folder = "ragtime" [ report "midi/ragtime" ]
+  if folder = "blues" [ report "midi/blues" ]
+  if folder = "Joplin" [ report "midi/joplin" ]
+  if folder = "unclassified" [ report "midi/unclassified" ]
+  report ""
+end
+
 ;; The folder and file dropdowns call these. No list button.
 to choose-folder
-  set-chooser-items "song-file" midi:files folder
+  set-chooser-items "song-file" midi:files midi-folder
   load-selected
 end
 
@@ -145,7 +157,7 @@ to load-selected
   if song-file = "" or song-file = "(none)" [ stop ]
   sound:stop-music
   carefully [
-    set song midi:load midi:file-url folder song-file
+    set song midi:load midi:file-url midi-folder song-file
     install-song
     set restart? true
   ] [
@@ -479,8 +491,12 @@ end
     <button x="122" y="10" height="36" disableUntilTicks="true" forever="true" kind="Observer" width="108" display="play">go</button>
     <button x="236" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="pause">pause</button>
     <chooser x="8" y="54" height="55" variable="folder" current="0" width="338" display="folder">
-      <choice type="string" value="pianorolls"></choice>
-      <choice type="string" value="midifiles"></choice>
+      <choice type="string" value="fox trot"></choice>
+      <choice type="string" value="jazz"></choice>
+      <choice type="string" value="ragtime"></choice>
+      <choice type="string" value="blues"></choice>
+      <choice type="string" value="Joplin"></choice>
+      <choice type="string" value="unclassified"></choice>
     </chooser>
     <chooser x="8" y="116" height="55" variable="song-file" current="0" width="338" display="file">
       <choice type="string" value="(none)"></choice>
@@ -765,7 +781,7 @@ Each track with notes is one line, in that track's color. A song with one track 
 
 Pianoroll loads a General MIDI file and plays it as a falling-note piano roll. Colored bars drop onto an 88-key keyboard. A key lights up in the note's color while it sounds. Each track has its own color.
 
-The files are player-piano rolls and a few other MIDI files hosted next to the FluidR3 samples. The model uses the sound extension for playback and the midi extension to read the file.
+The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. The folder menu groups them as fox trot, jazz, ragtime, blues, Joplin, and unclassified. The model uses the sound extension for playback and the midi extension to read the file.
 
 ## HOW IT WORKS
 
@@ -793,7 +809,7 @@ The instrument menu changes every track that is still "from file". The track men
 
 The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter.
 
-The file list comes from `manifest.json` in each CDN folder. Until that file is uploaded, the model uses a short built-in list (Dusty, Dardanella, and two files in midifiles). `scripts/upload-midi-manifest.sh` builds the full manifest from the bucket and uploads only the JSON.
+The folder menu lists fox trot, jazz, ragtime, blues, Joplin, and unclassified. Fox trot is selected when the model opens. Those names are the CDN groups `midi/foxtrot`, `midi/jazz`, `midi/ragtime`, `midi/blues`, `midi/joplin`, and `midi/unclassified`. The file list comes from `manifest.json` in the group. The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. If that manifest cannot be fetched, the model uses a short built-in list for the group. `scripts/upload-midi-manifest.sh` rebuilds one group's manifest from the bucket and uploads only the JSON.
 
 `midi:base` is `GONETLOGO_MIDI_BASE`, or `VITE_MIDI_BASE`, or `https://app.sapienexmachina.si/assets/`. The web UI reads `VITE_MIDI_BASE` the same way it reads `VITE_SOUNDFONT_BASE`.
 

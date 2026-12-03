@@ -10,10 +10,10 @@ import (
 
 func TestAllowURLAcceptsCDNAndRefusesTheRest(t *testing.T) {
 	p := makePolicy(DefaultBase, "")
-	if err := allowURL(DefaultBase+"pianorolls/Dusty.mid", p); err != nil {
+	if err := allowURL(DefaultBase+"midi/foxtrot/Dusty.mid", p); err != nil {
 		t.Fatalf("CDN file: %v", err)
 	}
-	if err := allowURL("https://app.sapienexmachina.si:443/assets/midifiles/Dusty.mid", p); err != nil {
+	if err := allowURL("https://app.sapienexmachina.si:443/assets/midi/jazz/Dusty.mid", p); err != nil {
 		t.Fatalf("explicit 443: %v", err)
 	}
 	refused := []string{
@@ -130,9 +130,9 @@ func TestCDNMissingFileNamesTheFolder(t *testing.T) {
 			w.WriteHeader(code)
 		}))
 		p := makePolicy(DefaultBase, srv.Listener.Addr().String())
-		_, err := httpGet(srv.URL+"/assets/midifiles/Dusty.mid", 1024, p)
+		_, err := httpGet(srv.URL+"/assets/midi/foxtrot/Dusty.mid", 1024, p)
 		srv.Close()
-		if err == nil || err.Error() != "file not found on CDN: midifiles/Dusty.mid" {
+		if err == nil || err.Error() != "file not found on CDN: midi/foxtrot/Dusty.mid" {
 			t.Fatalf("status %d: %v", code, err)
 		}
 	}

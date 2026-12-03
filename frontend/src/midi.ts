@@ -6,16 +6,36 @@
 // reads that same variable, then GONETLOGO_MIDI_BASE, so one setting
 // covers a dev build and the process that parses the file.
 //
-// Folders have no directory listing. manifest.json names the files.
-// Until it is uploaded, FALLBACK_FILES is what the model can still open.
+// Groups live at <base>midi/<slug>/. Folders have no directory listing.
+// manifest.json names the files. A missing manifest uses FALLBACK_FILES,
+// a short list of names that are on the CDN. The full lists are in
+// assets/midi/<slug>/manifest.json.
 
 export const DEFAULT_MIDI_BASE = 'https://app.sapienexmachina.si/assets/'
 
+// Display labels are what the Pianoroll folder chooser shows. The slug
+// is the directory under assets/midi/. "Joplin" matches the slug by case.
+const MIDI_GROUPS: readonly { label: string; slug: string }[] = [
+  { label: 'fox trot', slug: 'foxtrot' },
+  { label: 'jazz', slug: 'jazz' },
+  { label: 'ragtime', slug: 'ragtime' },
+  { label: 'blues', slug: 'blues' },
+  { label: 'Joplin', slug: 'joplin' },
+  { label: 'unclassified', slug: 'unclassified' },
+]
+
 export const FALLBACK_FILES: Record<string, readonly string[]> = {
-  pianorolls: ['Dardanella - R23-8.mid', 'Dusty.mid'],
-  midifiles: [
+  'midi/foxtrot': ['Dardanella - R23-8.mid', 'A Little Bit Bad (1926) - R89-2.mid'],
+  'midi/jazz': [
+    "'Taint Nobody's Biz-ness If I Do - Fats Waller roll.mid",
+    'Carolina Shout - James P. Johnson.mid',
+  ],
+  'midi/ragtime': ['Dusty.mid', 'SilverBell_SUP5044_eRollMIDIWexp.mid'],
+  'midi/blues': ['St. Louis Blues - W. C. Handy.mid', 'Beale Street Blues - W. C. Handy.mid'],
+  'midi/joplin': ['Maple Leaf Rag - Scott Joplin.mid', 'The Entertainer - Scott Joplin.mid'],
+  'midi/unclassified': [
     'Anders Enger Jensen - N64 Love (160 BPM D-maj).mid',
-    'SilverBell_SUP5044_eRollMIDIWexp.mid',
+    'Irish_medley_#10-1162-10.mid',
   ],
 }
 
@@ -31,8 +51,10 @@ export function midiBase(): string {
   return resolveMidiBase(import.meta.env?.VITE_MIDI_BASE)
 }
 
-// encodePathSegment matches Go's url.PathEscape. Spaces and parentheses
-// are percent-encoded. Unreserved characters are not.
+// encodePathSegment matches Go's url.PathEscape. Spaces, '#', ']',
+// apostrophes, and parentheses are percent-encoded. Unreserved
+// characters are not. The caller encodes one segment at a time so a
+// slash between midi and the group slug is not encoded.
 export function encodePathSegment(name: string): string {
   const bytes = new TextEncoder().encode(name)
   let out = ''
@@ -51,15 +73,42 @@ export function encodePathSegment(name: string): string {
   return out
 }
 
+// canonicalFolder maps a chooser label, a slug, or midi/<slug> to
+// midi/<slug>. Any other single safe segment is kept. "..", a
+// backslash, an empty segment, or a path deeper than midi/<slug>
+// returns an empty string.
+export function canonicalFolder(folder: string): string {
+  const trimmed = folder.trim().replace(/^\/+|\/+$/g, '')
+  const key = trimmed.toLowerCase()
+  for (const group of MIDI_GROUPS) {
+    if (key === group.label.toLowerCase() || key === group.slug || key === `midi/${group.slug}`) {
+      return `midi/${group.slug}`
+    }
+  }
+  if (trimmed === '' || trimmed.includes('\\') || trimmed.includes('..')) return ''
+  const parts = trimmed.split('/')
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return ''
+  if (parts.length === 1) return parts[0]
+  if (parts.length === 2 && parts[0].toLowerCase() === 'midi') return `midi/${parts[1]}`
+  return ''
+}
+
+function encodeFolder(folder: string): string {
+  if (folder === '') return ''
+  return folder.split('/').map(encodePathSegment).join('/')
+}
+
 export function midiFileURL(folder: string, name: string, base = midiBase()): string {
-  const dir = folder.trim().replace(/^\/+|\/+$/g, '')
-  const file = name.trim()
-  return `${base}${encodePathSegment(dir)}/${encodePathSegment(file)}`
+  const dir = encodeFolder(canonicalFolder(folder))
+  const file = encodePathSegment(name.trim())
+  if (dir === '') return `${base}${file}`
+  return `${base}${dir}/${file}`
 }
 
 export function manifestURL(folder: string, base = midiBase()): string {
-  const dir = folder.trim().replace(/^\/+|\/+$/g, '')
-  return `${base}${encodePathSegment(dir)}/manifest.json`
+  const dir = encodeFolder(canonicalFolder(folder))
+  if (dir === '') return `${base}manifest.json`
+  return `${base}${dir}/manifest.json`
 }
 
 // parseManifest reads {"files":[...]} or a bare JSON array. A bad name
@@ -87,13 +136,13 @@ export function parseManifest(text: string): string[] | null {
 }
 
 // filesFor prefers a manifest body. A missing or empty manifest uses the
-// built-in list for pianorolls and midifiles. An unknown folder with no
-// manifest returns null.
+// built-in list for a known group. An unknown folder with no manifest
+// returns null. folder may be a chooser label, a slug, or midi/<slug>.
 export function filesFor(folder: string, manifestText: string | null): string[] | null {
   if (manifestText != null && manifestText.trim() !== '') {
     const parsed = parseManifest(manifestText)
     if (parsed && parsed.length > 0) return parsed
   }
-  const fallback = FALLBACK_FILES[folder]
+  const fallback = FALLBACK_FILES[canonicalFolder(folder)]
   return fallback ? [...fallback] : null
 }

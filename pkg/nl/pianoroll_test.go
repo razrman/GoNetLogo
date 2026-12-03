@@ -24,9 +24,9 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/assets/pianorolls/manifest.json":
+		case "/assets/midi/foxtrot/manifest.json":
 			_, _ = w.Write([]byte(`{"files":["roll.mid"]}`))
-		case "/assets/pianorolls/roll.mid":
+		case "/assets/midi/foxtrot/roll.mid":
 			_, _ = w.Write(body)
 		default:
 			http.NotFound(w, r)
@@ -44,7 +44,7 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	if stopped, err := vm.Call("setup"); err != nil || stopped {
 		t.Fatalf("setup stopped=%v err=%v", stopped, err)
 	}
-	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/pianorolls/roll.mid")); err != nil {
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/roll.mid")); err != nil {
 		t.Fatalf("load-path: %v", err)
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "note-count")); got != "3" {
@@ -107,9 +107,9 @@ func TestPianorollTrackVoices(t *testing.T) {
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/assets/pianorolls/manifest.json":
+		case "/assets/midi/foxtrot/manifest.json":
 			_, _ = w.Write([]byte(`{"files":["duo.mid"]}`))
-		case "/assets/pianorolls/duo.mid":
+		case "/assets/midi/foxtrot/duo.mid":
 			_, _ = w.Write(body)
 		default:
 			http.NotFound(w, r)
@@ -185,7 +185,7 @@ func TestMidiFileURLAndHTTPLoad(t *testing.T) {
 		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
 	))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/assets/midifiles/A Tune.mid" {
+		if r.URL.Path != "/assets/midi/jazz/A Tune.mid" {
 			http.NotFound(w, r)
 			return
 		}
@@ -204,14 +204,14 @@ to load
   set song midi:load url
 end
 `, 0, 2, false, 1)
-	if _, err := vm.ExecuteLine(`set url "` + srv.URL + `/assets/midifiles/A%20Tune.mid"`); err != nil {
+	if _, err := vm.ExecuteLine(`set url "` + srv.URL + `/assets/midi/jazz/A%20Tune.mid"`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := vm.Call("load"); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	got := strings.TrimSpace(mustEval(t, vm, `midi:file-url "midifiles" "A Tune.mid"`))
-	if !strings.Contains(got, "midifiles/A%20Tune.mid") {
+	got := strings.TrimSpace(mustEval(t, vm, `midi:file-url "jazz" "A Tune.mid"`))
+	if !strings.Contains(got, "midi/jazz/A%20Tune.mid") || strings.Contains(got, "midi%2F") {
 		t.Fatalf("file-url %q", got)
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "length midi:notes song")); got != "1" {
@@ -228,7 +228,7 @@ func TestPianorollFolderSwitch(t *testing.T) {
 		midiEv{480, []byte{0x80, 60, 0}},
 		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
 	))
-	rolls := []string{"Dusty.mid", "Dardanella - R23-8.mid"}
+	rolls := []string{"Dardanella - R23-8.mid", "A Little Bit Bad (1926) - R89-2.mid"}
 	files := make([]string, 209)
 	files[0] = "Silver.mid"
 	for i := 1; i < len(files); i++ {
@@ -236,11 +236,11 @@ func TestPianorollFolderSwitch(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/assets/pianorolls/manifest.json":
+		case "/assets/midi/foxtrot/manifest.json":
 			_, _ = w.Write(manifestJSON(rolls))
-		case "/assets/midifiles/manifest.json":
+		case "/assets/midi/jazz/manifest.json":
 			_, _ = w.Write(manifestJSON(files))
-		case "/assets/pianorolls/Dusty.mid", "/assets/midifiles/Silver.mid":
+		case "/assets/midi/foxtrot/Dardanella - R23-8.mid", "/assets/midi/jazz/Silver.mid":
 			_, _ = w.Write(note)
 		default:
 			http.NotFound(w, r)
@@ -259,17 +259,20 @@ func TestPianorollFolderSwitch(t *testing.T) {
 	if _, err := vm.Call("setup"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "song-file")); got != "Dusty.mid" {
-		t.Fatalf("first pianoroll %q", got)
+	if got := strings.TrimSpace(mustEval(t, vm, "song-file")); got != "Dardanella - R23-8.mid" {
+		t.Fatalf("first fox trot %q", got)
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "loaded?")); got != "true" {
 		t.Fatalf("loaded %s output %q", got, vm.Output())
 	}
 	over := vm.ChooserOverlays()["song-file"]
-	if len(over.Items) != 2 || over.Items[0] != "Dusty.mid" || over.Current != 0 {
-		t.Fatalf("pianoroll menu %+v", over)
+	if len(over.Items) != 2 || over.Items[0] != "Dardanella - R23-8.mid" || over.Current != 0 {
+		t.Fatalf("fox trot menu %+v", over)
 	}
-	if _, err := vm.ExecuteLine(`set folder "midifiles"`); err != nil {
+	if got := strings.TrimSpace(mustEval(t, vm, "folder")); got != "fox trot" {
+		t.Fatalf("default folder %q", got)
+	}
+	if _, err := vm.ExecuteLine(`set folder "jazz"`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := vm.Call("choose-folder"); err != nil {
@@ -295,9 +298,9 @@ func TestPianorollStopsAtEnd(t *testing.T) {
 	))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/assets/pianorolls/manifest.json":
+		case "/assets/midi/foxtrot/manifest.json":
 			_, _ = w.Write([]byte(`{"files":["short.mid"]}`))
-		case "/assets/pianorolls/short.mid":
+		case "/assets/midi/foxtrot/short.mid":
 			_, _ = w.Write(body)
 		default:
 			http.NotFound(w, r)

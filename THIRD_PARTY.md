@@ -43,3 +43,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Pianoroll MIDI library
+
+The Pianoroll model plays MIDI files hosted on the landing CDN at
+<https://app.sapienexmachina.si/assets/midi/>. The bytes are not in this
+repository. Each group folder (`foxtrot`, `jazz`, `ragtime`, `blues`,
+`joplin`, `unclassified`) has a `manifest.json` that names its files.
+Copies of those manifests are kept under `assets/midi/<group>/`.
+
+The library is public domain. The player-piano rolls were published in
+1930 or earlier and come from pianorollmusic.org. The typeset scores
+come from the Mutopia Project and are public domain. A few older files
+already on the CDN, whose origin is unknown, are kept in place.
