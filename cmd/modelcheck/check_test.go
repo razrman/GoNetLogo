@@ -60,7 +60,7 @@ func TestPianorollRuns(t *testing.T) {
 	// setup fills the file menu from the folder manifest. Point that fetch
 	// at a local server so the checker does not wait on the public CDN.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/assets/pianorolls/manifest.json" {
+		if r.URL.Path == "/assets/midi/foxtrot/manifest.json" {
 			_, _ = w.Write([]byte(`{"files":["short.mid"]}`))
 			return
 		}

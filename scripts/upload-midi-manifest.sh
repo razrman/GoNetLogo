@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
-# Build manifest.json for a MIDI folder and upload that JSON only.
+# Build manifest.json for a Pianoroll MIDI group and upload that JSON only.
 #
 # The landing bucket does not list its keys to the browser. Pianoroll
 # (models/gnl/Pianoroll.nlogox)
-# fetches assets/<folder>/manifest.json. This script reads the keys with
-# the AWS CLI and uploads the list. It does not upload MIDI files.
+# fetches assets/midi/<group>/manifest.json. This script reads the keys
+# with the AWS CLI and uploads the list. It does not upload MIDI files.
 #
-#   scripts/upload-midi-manifest.sh pianorolls
-#   scripts/upload-midi-manifest.sh midifiles
+# The group is the directory name, not the chooser label:
 #
-# That lists the folder, rewrites assets/midi/<folder>/manifest.json,
-# then runs:
+#   scripts/upload-midi-manifest.sh foxtrot
+#   scripts/upload-midi-manifest.sh jazz
+#   scripts/upload-midi-manifest.sh ragtime
+#   scripts/upload-midi-manifest.sh blues
+#   scripts/upload-midi-manifest.sh joplin
+#   scripts/upload-midi-manifest.sh unclassified
 #
-#   aws --profile gonetlogo s3 cp assets/midi/<folder>/manifest.json \
-#     s3://sapienexmachina-landing-457504029722/assets/<folder>/manifest.json \
+# That lists s3://sapienexmachina-landing-457504029722/assets/midi/<group>/,
+# rewrites assets/midi/<group>/manifest.json, then runs:
+#
+#   aws --profile gonetlogo s3 cp assets/midi/<group>/manifest.json \
+#     s3://sapienexmachina-landing-457504029722/assets/midi/<group>/manifest.json \
 #     --content-type application/json \
 #     --cache-control 'public, max-age=300'
 #
-# --no-list uploads the manifest already in the repo. That starter list
-# is only the names known without a bucket listing. --no-upload writes
+# --no-list uploads the manifest already in the repo. --no-upload writes
 # the file and does not call s3 cp.
 set -euo pipefail
 
@@ -27,10 +32,13 @@ bucket=s3://sapienexmachina-landing-457504029722
 profile=gonetlogo
 
 folder=${1:-}
-if [[ "$folder" != "pianorolls" && "$folder" != "midifiles" ]]; then
-  echo "usage: scripts/upload-midi-manifest.sh pianorolls|midifiles [--no-list] [--no-upload]" >&2
-  exit 1
-fi
+case "$folder" in
+  foxtrot|jazz|ragtime|blues|joplin|unclassified) ;;
+  *)
+    echo "usage: scripts/upload-midi-manifest.sh foxtrot|jazz|ragtime|blues|joplin|unclassified [--no-list] [--no-upload]" >&2
+    exit 1
+    ;;
+esac
 shift || true
 
 list=1
@@ -52,7 +60,7 @@ mkdir -p "$(dirname "$dest")"
 if [[ "$list" -eq 1 ]]; then
   tmp=$(mktemp)
   trap 'rm -f "$tmp"' EXIT
-  aws --profile "$profile" s3 ls "$bucket/assets/$folder/" | while read -r _date _time _size name; do
+  aws --profile "$profile" s3 ls "$bucket/assets/midi/$folder/" | while read -r _date _time _size name; do
     case "$name" in
       *.mid|*.MID) printf '%s\n' "$name" ;;
     esac
@@ -83,10 +91,10 @@ if [[ ! -f "$dest" ]]; then
 fi
 
 if [[ "$upload" -eq 1 ]]; then
-  aws --profile "$profile" s3 cp "$dest" "$bucket/assets/$folder/manifest.json" \
+  aws --profile "$profile" s3 cp "$dest" "$bucket/assets/midi/$folder/manifest.json" \
     --content-type application/json \
     --cache-control 'public, max-age=300'
-  echo "uploaded $dest to $bucket/assets/$folder/manifest.json"
+  echo "uploaded $dest to $bucket/assets/midi/$folder/manifest.json"
 else
   echo "not uploaded (--no-upload): $dest"
 fi

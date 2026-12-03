@@ -1,17 +1,23 @@
 package midi
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
 func TestFileURLEncodesSpacesAndParentheses(t *testing.T) {
-	got, err := joinFileURL(DefaultBase, "midifiles", "Anders Enger Jensen - N64 Love (160 BPM D-maj).mid")
+	name := "Anders Enger Jensen - N64 Love (160 BPM D-maj).mid"
+	got, err := joinFileURL(DefaultBase, "unclassified", name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := DefaultBase + "midifiles/Anders%20Enger%20Jensen%20-%20N64%20Love%20%28160%20BPM%20D-maj%29.mid"
+	want := DefaultBase + "midi/unclassified/Anders%20Enger%20Jensen%20-%20N64%20Love%20%28160%20BPM%20D-maj%29.mid"
 	if got != want {
 		t.Fatalf("url %s", got)
 	}
@@ -23,10 +29,75 @@ func TestFileURLEncodesSpacesAndParentheses(t *testing.T) {
 	}
 }
 
+func TestEveryGroupFileURLEncodesHashAndSpaces(t *testing.T) {
+	name := "My Song #1.mid"
+	encoded := "My%20Song%20%231.mid"
+	groups := []struct {
+		folder string
+		slug   string
+	}{
+		{"fox trot", "foxtrot"},
+		{"foxtrot", "foxtrot"},
+		{"midi/foxtrot", "foxtrot"},
+		{"/midi/foxtrot/", "foxtrot"},
+		{"jazz", "jazz"},
+		{"midi/jazz", "jazz"},
+		{"ragtime", "ragtime"},
+		{"blues", "blues"},
+		{"Joplin", "joplin"},
+		{"joplin", "joplin"},
+		{"midi/joplin", "joplin"},
+		{"unclassified", "unclassified"},
+		{"midi/unclassified", "unclassified"},
+	}
+	for _, g := range groups {
+		got, err := joinFileURL(DefaultBase, g.folder, name)
+		if err != nil {
+			t.Fatalf("%s: %v", g.folder, err)
+		}
+		want := DefaultBase + "midi/" + g.slug + "/" + encoded
+		if got != want {
+			t.Fatalf("%s: %s", g.folder, got)
+		}
+		if strings.Contains(got, "%2F") || strings.Contains(got, "%2f") {
+			t.Fatalf("%s encoded the group slash: %s", g.folder, got)
+		}
+	}
+
+	real := []struct {
+		folder string
+		name   string
+		esc    string
+	}{
+		{"unclassified", "Irish_medley_#10-1162-10.mid", "Irish_medley_%2310-1162-10.mid"},
+		{"fox trot", "O-H-I-O (1921] - 112-2.mid", "O-H-I-O%20%281921%5D%20-%20112-2.mid"},
+		{"jazz", "'Taint Nobody's Biz-ness If I Do - Fats Waller roll.mid", "%27Taint%20Nobody%27s%20Biz-ness%20If%20I%20Do%20-%20Fats%20Waller%20roll.mid"},
+	}
+	for _, c := range real {
+		got, err := joinFileURL(DefaultBase, c.folder, c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slug := canonicalFolder(c.folder)
+		want := DefaultBase + slug + "/" + c.esc
+		if got != want {
+			t.Fatalf("%s: %s", c.name, got)
+		}
+	}
+
+	for _, folder := range []string{"midi/../secret", "midi/foxtrot/extra", `midi\foxtrot`, "..", ""} {
+		if _, err := joinFileURL(DefaultBase, folder, "a.mid"); err == nil {
+			t.Fatalf("accepted folder %q", folder)
+		}
+	}
+}
+
 func TestListFilesUsesManifestThenFallback(t *testing.T) {
 	var manifest []byte
+	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/assets/pianorolls/manifest.json" {
+		gotPath = r.URL.Path
+		if r.URL.Path != "/assets/midi/foxtrot/manifest.json" {
 			http.NotFound(w, r)
 			return
 		}
@@ -41,16 +112,20 @@ func TestListFilesUsesManifestThenFallback(t *testing.T) {
 
 	policy := makePolicy(DefaultBase, srv.Listener.Addr().String())
 	base := srv.URL + "/assets/"
-	got, err := listFilesWith(base, "pianorolls", policy)
+	got, err := listFilesWith(base, "fox trot", policy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != "Dardanella - R23-8.mid" || got[1] != "Dusty.mid" {
+	if gotPath != "/assets/midi/foxtrot/manifest.json" {
+		t.Fatalf("manifest path %s", gotPath)
+	}
+	wantFallback := fallbackFiles["midi/foxtrot"]
+	if len(got) != len(wantFallback) || got[0] != wantFallback[0] || got[1] != wantFallback[1] {
 		t.Fatalf("fallback %q", got)
 	}
 
 	manifest = []byte(`{"files":["Dusty.mid","A Tune.mid"]}`)
-	got, err = listFilesWith(base, "pianorolls", policy)
+	got, err = listFilesWith(base, "midi/foxtrot", policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +139,9 @@ func TestListFilesUsesManifestThenFallback(t *testing.T) {
 	if _, err := listFilesWith(base, "../secret", policy); err == nil {
 		t.Fatal("accepted a folder that leaves the prefix")
 	}
+	if _, err := listFilesWith(base, "midi/../secret", policy); err == nil {
+		t.Fatal("accepted a midi path that leaves the prefix")
+	}
 }
 
 func TestParseManifestBareArray(t *testing.T) {
@@ -74,4 +152,63 @@ func TestParseManifestBareArray(t *testing.T) {
 	if _, err := parseManifest([]byte(`{"files":["../x.mid"]}`)); err == nil {
 		t.Fatal("accepted a path")
 	}
+}
+
+func TestRepoManifestsMatchGroups(t *testing.T) {
+	root := repoRoot(t)
+	counts := map[string]int{
+		"foxtrot":      134,
+		"jazz":         19,
+		"ragtime":      16,
+		"blues":        18,
+		"joplin":       14,
+		"unclassified": 56,
+	}
+	if len(counts) != len(midiGroups) {
+		t.Fatalf("group count %d", len(midiGroups))
+	}
+	for _, g := range midiGroups {
+		want, ok := counts[g.slug]
+		if !ok {
+			t.Fatalf("no expected count for %s", g.slug)
+		}
+		path := filepath.Join(root, "assets", "midi", g.slug, "manifest.json")
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, err := parseManifest(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(names) != want {
+			t.Fatalf("%s has %d files, want %d", g.slug, len(names), want)
+		}
+		have := map[string]bool{}
+		for _, name := range names {
+			have[name] = true
+		}
+		for _, name := range fallbackFiles["midi/"+g.slug] {
+			if !have[name] {
+				t.Fatalf("%s fallback %q is not in the manifest", g.slug, name)
+			}
+		}
+		if !json.Valid(body) {
+			t.Fatalf("%s manifest is not JSON", g.slug)
+		}
+	}
+	for _, old := range []string{"pianorolls", "midifiles"} {
+		if _, err := os.Stat(filepath.Join(root, "assets", "midi", old)); !os.IsNotExist(err) {
+			t.Fatalf("old folder %s still present: %v", old, err)
+		}
+	}
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("caller")
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
 }

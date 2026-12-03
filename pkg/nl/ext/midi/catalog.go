@@ -16,23 +16,53 @@ import (
 	"gonetlogo/pkg/nl/ext/sound"
 )
 
-// DefaultBase is the landing-site CDN prefix that serves pianorolls/ and
-// midifiles/. A trailing slash is part of the prefix.
+// DefaultBase is the landing-site CDN prefix. Each Pianoroll group is
+// midi/<slug> under that prefix. A trailing slash is part of the prefix.
 const DefaultBase = "https://app.sapienexmachina.si/assets/"
 
 const maxFetch = 16 << 20
 
-// Folder names the model offers. The fallback lists are the files that
-// are known to be on the CDN. A manifest.json in the folder replaces
-// them once it has been uploaded. The bucket has no public listing.
+// midiGroups is the folder menu, in the order the model shows it.
+// label is the chooser text. slug is the directory under assets/midi/.
+var midiGroups = []struct {
+	label string
+	slug  string
+}{
+	{"fox trot", "foxtrot"},
+	{"jazz", "jazz"},
+	{"ragtime", "ragtime"},
+	{"blues", "blues"},
+	{"joplin", "joplin"},
+	{"unclassified", "unclassified"},
+}
+
+// fallbackFiles is a short list used when a group's manifest.json cannot
+// be fetched. The full lists live in assets/midi/<slug>/manifest.json
+// and on the CDN. The bucket has no public listing.
 var fallbackFiles = map[string][]string{
-	"pianorolls": {
+	"midi/foxtrot": {
 		"Dardanella - R23-8.mid",
-		"Dusty.mid",
+		"A Little Bit Bad (1926) - R89-2.mid",
 	},
-	"midifiles": {
-		"Anders Enger Jensen - N64 Love (160 BPM D-maj).mid",
+	"midi/jazz": {
+		"'Taint Nobody's Biz-ness If I Do - Fats Waller roll.mid",
+		"Carolina Shout - James P. Johnson.mid",
+	},
+	"midi/ragtime": {
+		"Dusty.mid",
 		"SilverBell_SUP5044_eRollMIDIWexp.mid",
+	},
+	"midi/blues": {
+		"St. Louis Blues - W. C. Handy.mid",
+		"Beale Street Blues - W. C. Handy.mid",
+	},
+	"midi/joplin": {
+		"Maple Leaf Rag - Scott Joplin.mid",
+		"The Entertainer - Scott Joplin.mid",
+	},
+	"midi/unclassified": {
+		"Anders Enger Jensen - N64 Love (160 BPM D-maj).mid",
+		"Irish_medley_#10-1162-10.mid",
 	},
 }
 
@@ -58,9 +88,11 @@ func withSlash(s string) string {
 	return s + "/"
 }
 
-// FileURL joins the base, a folder, and a file name. Each path segment
-// is encoded, so spaces and parentheses survive the CDN. An http or
-// https name is returned unchanged.
+// FileURL joins the base, a group, and a file name. The group may be a
+// chooser label ("fox trot", "Joplin"), a slug, or midi/<slug>. Each
+// path segment is encoded, so the slash in midi/<slug> stays a slash,
+// and spaces, '#', ']', and apostrophes in the file name are
+// percent-encoded. An http or https name is returned unchanged.
 func FileURL(folder, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -76,26 +108,68 @@ func FileURL(folder, name string) (string, error) {
 }
 
 func joinFileURL(base, folder, name string) (string, error) {
-	folder = cleanFolder(folder)
+	folder = canonicalFolder(folder)
 	if folder == "" {
 		return "", fmt.Errorf("midi:file-url expected a folder name")
 	}
-	return withSlash(base) + url.PathEscape(folder) + "/" + url.PathEscape(name), nil
+	return withSlash(base) + escapeSegments(folder) + "/" + url.PathEscape(name), nil
 }
 
+// canonicalFolder maps a chooser label, a slug, or midi/<slug> onto
+// midi/<slug>. Comparison ignores case. A leading or trailing slash is
+// removed. Any other single safe segment is kept, and midi/<segment>
+// is kept for a group that is not in the menu yet. "..", a backslash,
+// an empty segment, and anything deeper than midi/<slug> are rejected.
+func canonicalFolder(folder string) string {
+	trimmed := strings.Trim(strings.TrimSpace(folder), "/")
+	key := strings.ToLower(trimmed)
+	for _, g := range midiGroups {
+		if key == g.label || key == g.slug || key == "midi/"+g.slug {
+			return "midi/" + g.slug
+		}
+	}
+	return cleanFolder(trimmed)
+}
+
+// cleanFolder accepts one path segment, or exactly midi/<segment>.
 func cleanFolder(folder string) string {
-	folder = strings.TrimSpace(folder)
-	folder = strings.Trim(folder, "/")
-	if folder == "" || strings.Contains(folder, "/") || strings.Contains(folder, "\\") || strings.Contains(folder, "..") {
+	if folder == "" || strings.Contains(folder, "\\") || strings.Contains(folder, "..") {
 		return ""
 	}
-	return folder
+	parts := strings.Split(folder, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return ""
+		}
+	}
+	switch len(parts) {
+	case 1:
+		return parts[0]
+	case 2:
+		if !strings.EqualFold(parts[0], "midi") {
+			return ""
+		}
+		return "midi/" + parts[1]
+	default:
+		return ""
+	}
 }
 
-// ListFiles returns the file names in a CDN folder. It fetches
-// <base><folder>/manifest.json. A missing manifest, or any other fetch
-// or parse failure, falls back to the built-in list for pianorolls and
-// midifiles so the model works before that JSON is uploaded.
+// escapeSegments percent-encodes each path segment and leaves the
+// slashes between them in place.
+func escapeSegments(p string) string {
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
+// ListFiles returns the file names in a CDN group. folder may be a
+// chooser label ("fox trot", "Joplin"), a slug, or midi/<slug>. It
+// fetches <base>midi/<slug>/manifest.json. A missing manifest, or any
+// other fetch or parse failure, falls back to the short built-in list
+// for that group.
 func ListFiles(folder string) ([]string, error) {
 	return listFilesAt(Base(), folder)
 }
@@ -105,11 +179,11 @@ func listFilesAt(base, folder string) ([]string, error) {
 }
 
 func listFilesWith(base, folder string, p fetchPolicy) ([]string, error) {
-	folder = cleanFolder(folder)
+	folder = canonicalFolder(folder)
 	if folder == "" {
 		return nil, fmt.Errorf("midi:files expected a folder name")
 	}
-	names, err := fetchManifest(withSlash(base)+url.PathEscape(folder)+"/manifest.json", p)
+	names, err := fetchManifest(withSlash(base)+escapeSegments(folder)+"/manifest.json", p)
 	if err == nil && len(names) > 0 {
 		return names, nil
 	}
@@ -219,7 +293,7 @@ func cdnObject(rawURL string) (folder, name string, ok bool) {
 	if rest == p {
 		return "", "", false
 	}
-	i := strings.IndexByte(rest, '/')
+	i := strings.LastIndexByte(rest, '/')
 	if i <= 0 || i >= len(rest)-1 {
 		return "", "", false
 	}
