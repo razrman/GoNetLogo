@@ -369,16 +369,16 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 	// max-pycor + 0.5, which is outside the world. A long note reaches
 	// past that edge and has to be clipped there.
 	// 480 ticks per quarter and the default 120 BPM make 960 ticks one second.
-	// The MIDI 44 note starts at exactly 6 seconds, the default look-ahead.
+	// The MIDI 44 note starts at exactly 5 seconds, the default look-ahead.
 	body := midiFile(0, 480, midiTrack(
 		midiEv{0, []byte{0x90, 0, 80}},
 		midiEv{0, []byte{0x90, 10, 90}},
 		midiEv{0, []byte{0x90, 127, 70}},
 		midiEv{480, []byte{0x80, 0, 0}},
 		midiEv{0, []byte{0x80, 127, 0}},
-		midiEv{5760 - 480, []byte{0x90, 44, 100}},
+		midiEv{4800 - 480, []byte{0x90, 44, 100}},
 		midiEv{960, []byte{0x80, 44, 0}},
-		midiEv{7680 - 6720, []byte{0x80, 10, 0}},
+		midiEv{7680 - 5760, []byte{0x80, 10, 0}},
 		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
 	))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -411,6 +411,9 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 	if _, err := vm.Call("setup"); err != nil {
 		t.Fatal(err)
 	}
+	if got := strings.TrimSpace(mustEval(t, vm, "look-ahead")); got != "5" {
+		t.Fatalf("look-ahead %s", got)
+	}
 	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/wide.mid")); err != nil {
 		t.Fatalf("load-path: %v", err)
 	}
@@ -419,7 +422,7 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 			t.Fatalf("go %d: %v", i, err)
 		}
 	}
-	// The note at t = 6 sits on the horizon. Draw it there, then shrink
+	// The note at t = 5 sits on the horizon. Draw it there, then shrink
 	// the look-ahead so an already spawned bar would be computed above
 	// the new top.
 	if _, err := vm.ExecuteLine("set song-time 0"); err != nil {
