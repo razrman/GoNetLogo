@@ -325,7 +325,8 @@ to refresh-roll
     let n item i song-notes
     let ends (item 0 n) + (item 1 n)
     if ends >= song-time and not item i spawned [
-      if item 2 n >= 21 and item 2 n <= 108 [ spawn-bar i n ]
+      ;; xcor is the MIDI pitch minus 21, so 0 is the left edge and 127 the right.
+      if item 2 n >= 0 and item 2 n <= 127 [ spawn-bar i n ]
       set spawned replace-item i spawned true
     ]
     set i i + 1
@@ -358,6 +359,7 @@ to draw-bar
   let y1 time-y (start-sec + dur-sec)
   if y0 < 4.5 [ set y0 4.5 ]
   let top max-pycor + 0.49
+  if y0 > top [ set y0 top ]
   if y1 > top [ set y1 top ]
   if y1 < y0 + 0.15 [ set y1 y0 + 0.15 ]
   if y1 > top [ set y1 top ]
@@ -437,7 +439,10 @@ to-report note-end [i]
 end
 
 to-report time-y [t]
-  report 4.5 + (t - song-time) / horizon-sec * (max-pycor - 4)
+  ;; 4.5 is the top of the keys. The look-ahead window ends on max-pycor.
+  ;; max-pycor + 0.5 is outside a non-wrapping world, so a note that
+  ;; starts exactly at the horizon used to be rejected by setxy.
+  report 4.5 + (t - song-time) / horizon-sec * (max-pycor - 4.5)
 end
 
 to-report horizon-sec
@@ -486,7 +491,7 @@ end
 ; Pianoroll was written for GoNetLogo.
 ]]></code>
   <widgets>
-    <view x="360" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="0" height="343" showTickCounter="true" patchSize="7.0" fontSize="10" wrappingAllowedY="false" width="616" tickCounterLabel="ticks" maxPycor="48" updateMode="1" maxPxcor="87" minPxcor="0"></view>
+    <view x="360" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="0" height="345" showTickCounter="true" patchSize="5.0" fontSize="10" wrappingAllowedY="false" width="640" tickCounterLabel="ticks" maxPycor="68" updateMode="1" maxPxcor="106" minPxcor="-21"></view>
     <button x="8" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="108" display="setup">setup</button>
     <button x="122" y="10" height="36" disableUntilTicks="true" forever="true" kind="Observer" width="108" display="play">go</button>
     <button x="236" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="pause">pause</button>
@@ -771,15 +776,15 @@ end
     </chooser>
     <monitor x="8" precision="2" y="656" height="40" fontSize="11" width="164" display="song time">song-time</monitor>
     <monitor x="180" precision="0" y="656" height="40" fontSize="11" width="166" display="notes">note-count</monitor>
-    <monitor x="360" precision="0" y="360" height="168" fontSize="11" width="616" display="tracks">track-summary</monitor>
-    <note x="360" y="536" backgroundDark="0" fontSize="11" width="616" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
+    <monitor x="360" precision="0" y="360" height="168" fontSize="11" width="640" display="tracks">track-summary</monitor>
+    <note x="360" y="536" backgroundDark="0" fontSize="11" width="640" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
 Play runs until the last note ends, then stops. Play again to restart.
 Each track with notes is one line, in that track's color. A song with one track does not need the track menu.</note>
   </widgets>
   <info><![CDATA[
 ## WHAT IS IT?
 
-Pianoroll loads a General MIDI file and plays it as a falling-note piano roll. Colored bars drop onto an 88-key keyboard. A key lights up in the note's color while it sounds. Each track has its own color.
+Pianoroll loads a General MIDI file and plays it as a falling-note piano roll. Colored bars drop onto a keyboard with one key for every MIDI pitch, 0 through 127. A key lights up in the note's color while it sounds. Each track has its own color.
 
 The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. The folder menu groups them as fox trot, jazz, ragtime, blues, Joplin, and unclassified. The model uses the sound extension for playback and the midi extension to read the file.
 
