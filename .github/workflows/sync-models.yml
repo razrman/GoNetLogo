@@ -30,6 +30,9 @@ jobs:
     name: Upload models
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The secrets context is not available in if. This value is "true" or "false".
+    env:
+      HAS_AWS_KEYS: ${{ secrets.AWS_ACCESS_KEY_ID != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -47,7 +50,7 @@ jobs:
         run: ./scripts/sync-models.sh
 
       - name: Upload with access keys
-        if: vars.AWS_MODELS_SYNC_ROLE_ARN == '' && secrets.AWS_ACCESS_KEY_ID != ''
+        if: vars.AWS_MODELS_SYNC_ROLE_ARN == '' && env.HAS_AWS_KEYS == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -55,6 +58,6 @@ jobs:
         run: ./scripts/sync-models.sh
 
       - name: AWS is not configured
-        if: vars.AWS_MODELS_SYNC_ROLE_ARN == '' && secrets.AWS_ACCESS_KEY_ID == ''
+        if: vars.AWS_MODELS_SYNC_ROLE_ARN == '' && env.HAS_AWS_KEYS != 'true'
         run: |
           echo "Skipping the upload. Set the repository variable AWS_MODELS_SYNC_ROLE_ARN or the secrets AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. docs/models-cdn.md lists the bucket permissions."
