@@ -147,7 +147,7 @@ The script uses the AWS CLI. `AWS_PROFILE` defaults to `gonetlogo`. `HOURS` defa
 
 Model files and the Pianoroll folder menu can be updated in the landing bucket without building an image. The production server reads `https://app.sapienexmachina.si/assets/models/manifest.json` and falls back to the copies in the image when that fetch fails. Local dev stays on disk unless `GONETLOGO_MODELS_CDN` is set. `GONETLOGO_MODELS_CDN=off` turns the fetch off even in production. `cmd/modelcheck` always reads local files.
 
-`scripts/sync-models.sh` uploads the repo to the bucket. To publish files you put in the bucket yourself, run Reindex models from `main`. It rebuilds the manifests there, and the site serves them. `scripts/reindex-bucket.sh --apply-repo` copies the bucket's `models/gnl` into a local checkout when you want those bytes in git. The workflow does not do that. The details are in [docs/models-cdn.md](docs/models-cdn.md).
+Upload content to the bucket (`assets/models/...`, `assets/midi/<group>/...`), then run Reindex models from `main`. That workflow rebuilds the manifests in the bucket. There is no repo change, no pull request, and no deploy. S3 is the source of truth for GoNetLogo models, MIDI, and manifests. Git carries the stock library in `models/library/` plus the copies the image uses when a CDN fetch fails. The details are in [docs/models-cdn.md](docs/models-cdn.md).
 
 ## macOS (Apple Silicon)
 

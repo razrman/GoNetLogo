@@ -3,7 +3,6 @@
 #
 # Upload the files to the bucket, then run this from main:
 # Actions → Reindex models → Run workflow. See docs/models-cdn.md.
-# AWS configuration is the same as Sync models.
 
 name: Reindex models
 
