@@ -2,14 +2,16 @@
 
 Model files and Pianoroll's folder menu can change without a Docker build or a task deploy. The bytes live in the landing bucket `sapienexmachina-landing-457504029722` (us-west-2) and are served at `https://app.sapienexmachina.si/assets/`. CloudFront's `/assets/*` behavior uses the CachingOptimized policy, which ignores query strings and honors `Cache-Control` between one second and one year. Cache busting is therefore a new object key, not a query parameter.
 
-There are two directions.
+Upload the files to the bucket, then run Reindex models. The workflow rebuilds the manifests in the bucket and backfills missing `sha256/` objects. When that run finishes, the site serves the new catalog after the manifest cache expires (60 seconds). It does not commit, push, or open a pull request.
 
-| Direction | Command | Who wins |
+Git can still replace the bucket. `scripts/sync-models.sh`, and the Sync models workflow, upload the repo tree.
+
+| Way | What you do | What changes |
 | --- | --- | --- |
-| Repo to bucket | `scripts/sync-models.sh` | The git tree |
-| Bucket to repo | `scripts/reindex-bucket.sh` | The bucket, and git changes only through a pull request |
+| Upload, then reindex | Put the files in the bucket, then run Reindex models | Manifests and missing `sha256/` objects in the bucket. The site serves them. |
+| Repo to bucket | `scripts/sync-models.sh`, or a push to `main` that touches `models/` or `assets/` | The git tree replaces the bucket's model files. |
 
-Run one direction at a time. The direction that finishes last is what the site serves after the manifest cache expires.
+`scripts/reindex-bucket.sh --apply-repo` is for a local checkout. The script always rewrites the manifests in that tree, and the flag also copies the bucket's `models/gnl` there, so you can commit both. The workflow does not pass that flag.
 
 ## What the server does
 
@@ -56,7 +58,7 @@ Cache-Control:
 
 The Sync models workflow runs on a push to `main` that touches `models/` or `assets/`. It does not build an image. Until AWS is configured it prints a note and exits successfully.
 
-## Bucket to repo
+## Reindex the bucket
 
 ```bash
 AWS_PROFILE=gonetlogo scripts/reindex-bucket.sh
@@ -68,19 +70,19 @@ This downloads `assets/models/` (not the `sha256/` keys), hashes every file, rew
 
 Labels already in the group manifest are kept. A folder that is new in the bucket is appended, in sorted order, with the label set to the slug. A folder that is gone is dropped. The six built-in labels live in the committed `assets/midi/manifest.json`, so a reindex does not rename "fox trot" or "Joplin" unless that file is edited.
 
-`--apply-repo` copies `assets/models/gnl/` onto `models/gnl/` and deletes repo files in `models/gnl/` that are not in the bucket. It does not copy `models/library`. If the bucket's `gnl/` prefix is missing or empty, `models/gnl/` is left alone.
+The Reindex models workflow runs only when someone starts it from `main` (Actions → Reindex models). It checks out `main` and runs `reindex-bucket.sh` with no extra flags. Upload the files to the bucket first. When the run finishes, the new manifests are in the bucket and the site serves them. The workflow does not change git.
 
-The Reindex models workflow runs only when someone starts it from `main` (Actions → Reindex models). It checks out `main`, runs `reindex-bucket.sh --apply-repo`, and pushes `sync/models-from-bucket`. If that branch already exists it merges `main` into it (main wins a conflict, then the bucket snapshot is copied over `models/gnl` and the manifests) and adds a normal commit. It does not force-push and it does not push to `main`. It opens a pull request when one is not already open. Merging that pull request is what updates `main`. The Sync models workflow then runs and uploads the merged tree, so git and the bucket match.
+`--apply-repo` is for a checkout on your machine. It copies `assets/models/gnl/` onto `models/gnl/` and deletes repo files in `models/gnl/` that are not in the bucket. It does not copy `models/library`. If the bucket's `gnl/` prefix is missing or empty, `models/gnl/` is left alone. Commit the result yourself if you want those bytes in git. The workflow never passes this flag.
 
 `scripts/upload-midi-manifest.sh` still rebuilds one group's file list. It also refreshes the top-level group manifest the same way. `AWS_PROFILE` overrides the profile. When `AWS_PROFILE` is unset, that script still uses the `gonetlogo` profile.
 
 ## Conflicts
 
-- **`models/gnl`.** Edit it in git and run the sync, or edit it in the bucket and merge the reindex pull request. Do not do both before one of them has landed. A reindex pull request that is merged after a newer git edit still contains the bucket's bytes, and the sync that follows the merge writes those bytes back to the bucket. Review the pull request before merging.
-- **`models/library`.** Git is the source of truth. The reindex pull request does not change it. A library file replaced only in the bucket is served until the next sync, which uploads the git file again. Change library models by editing git, not the bucket. The files stay the unmodified upstream snapshot.
-- **Manifests.** The reindex pull request carries the bucket's manifests. The sync uploads whatever is on `main`. Merging the pull request and letting the sync run brings them together.
-- **MIDI rolls.** The `.mid` objects are not in git. Sync and reindex upload JSON only. Deleting a roll is a bucket change. Reindex rewrites that group's file manifest and the group menu. The pull request updates those JSON files, not the rolls.
-- **Empty catalog.** Sync refuses to publish when the local tree has no model files. Reindex refuses to publish when the models prefix is empty, and it will not empty `models/gnl` in that case.
+- **`models/gnl`.** Upload a file to the bucket and run Reindex models, and the site serves the bucket copy. A later sync uploads the git tree and replaces that file. Finish one of those before starting the other. To copy the bucket's `models/gnl` into git, run `scripts/reindex-bucket.sh --apply-repo` locally and commit the result.
+- **`models/library`.** Git is the source of truth. `--apply-repo` does not copy it. A library file replaced only in the bucket is served until the next sync, which uploads the git file again. Change library models by editing git, not the bucket. The files stay the unmodified upstream snapshot.
+- **Manifests.** Reindex writes the manifests in the bucket from the objects that are there. Sync uploads the manifests from `main`. A sync after a bucket-only edit republishes git's tree.
+- **MIDI rolls.** The `.mid` objects are not in git. Sync and reindex upload JSON only. Deleting a roll is a bucket change. Reindex rewrites that group's file manifest and the group menu in the bucket. `--apply-repo` also leaves those JSON files in the working tree. The workflow does not commit them.
+- **Empty catalog.** Sync refuses to publish when the local tree has no model files. Reindex refuses to publish when the models prefix is empty, and `--apply-repo` will not empty `models/gnl` in that case.
 
 ## Pianoroll folders
 

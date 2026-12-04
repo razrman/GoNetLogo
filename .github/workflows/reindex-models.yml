@@ -1,8 +1,9 @@
-# Rebuild manifests from the bucket and open a pull request with the
-# models that changed there. This never pushes to main.
+# Rebuild manifests in the landing bucket from the objects already there,
+# and backfill missing sha256 objects. This does not change git.
 #
-# Run it by hand from main: Actions → Reindex models → Run workflow.
-# AWS configuration is the same as Sync models. See docs/models-cdn.md.
+# Upload the files to the bucket, then run this from main:
+# Actions → Reindex models → Run workflow. See docs/models-cdn.md.
+# AWS configuration is the same as Sync models.
 
 name: Reindex models
 
@@ -10,9 +11,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   id-token: write
-  pull-requests: write
 
 concurrency:
   group: gonetlogo-models-reindex
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   reindex:
-    name: Reindex and open a PR
+    name: Reindex the bucket
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # workflow_dispatch from another branch would not match the OIDC
@@ -32,9 +32,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          ref: main
 
       - name: Configure AWS credentials
         if: vars.AWS_MODELS_SYNC_ROLE_ARN != ''
@@ -46,7 +43,7 @@ jobs:
 
       - name: Reindex the bucket
         if: vars.AWS_MODELS_SYNC_ROLE_ARN != ''
-        run: ./scripts/reindex-bucket.sh --apply-repo
+        run: ./scripts/reindex-bucket.sh
 
       - name: Reindex the bucket with access keys
         if: vars.AWS_MODELS_SYNC_ROLE_ARN == '' && env.HAS_AWS_KEYS == 'true'
@@ -54,57 +51,10 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: us-west-2
-        run: ./scripts/reindex-bucket.sh --apply-repo
+        run: ./scripts/reindex-bucket.sh
 
       - name: AWS is not configured
         if: vars.AWS_MODELS_SYNC_ROLE_ARN == '' && env.HAS_AWS_KEYS != 'true'
         run: |
           echo "Skipping. Set AWS_MODELS_SYNC_ROLE_ARN or AWS_ACCESS_KEY_ID. See docs/models-cdn.md."
           exit 0
-
-      - name: Open a pull request
-        if: vars.AWS_MODELS_SYNC_ROLE_ARN != '' || env.HAS_AWS_KEYS == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          snap=$(mktemp -d)
-          cp -a models/gnl "$snap/gnl"
-          mkdir -p "$snap/assets"
-          cp -a assets/models/manifest.json "$snap/manifest.json"
-          cp -a assets/midi "$snap/midi"
-          git reset --hard
-          git clean -fd -- models/gnl assets/models assets/midi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          if git ls-remote --exit-code --heads origin sync/models-from-bucket >/dev/null; then
-            git checkout -B sync/models-from-bucket origin/sync/models-from-bucket
-            if ! git merge origin/main -m "Merge main into bucket sync"; then
-              git checkout --theirs .
-              git add -A
-              git commit -m "Merge main into bucket sync"
-            fi
-          else
-            git checkout -B sync/models-from-bucket origin/main
-          fi
-          rm -rf models/gnl assets/midi
-          mkdir -p models/gnl assets/models assets/midi
-          cp -a "$snap/gnl/." models/gnl/
-          cp "$snap/manifest.json" assets/models/manifest.json
-          cp -a "$snap/midi/." assets/midi/
-          git add -A models/gnl assets/models/manifest.json assets/midi
-          if git diff --cached --quiet; then
-            echo "No bucket changes to commit."
-            exit 0
-          fi
-          git commit -m "Sync models and manifests from the CDN bucket"
-          git push origin sync/models-from-bucket
-          if gh pr list --base main --head sync/models-from-bucket --state open --json number --jq '.[0].number' | grep -q .; then
-            echo "Pull request for sync/models-from-bucket is already open."
-            exit 0
-          fi
-          python3 -c 'open("/tmp/pr-body.md","w").write("The bucket was reindexed and models/gnl plus the repo-tracked manifests were copied from it.\n\nmodels/library is not in this pull request. A library file edited only in the bucket is served until the next repo-to-bucket sync, which uploads the git copy.\n\nMerging this pull request makes git match the bucket for models/gnl and the manifests. The Sync models workflow then runs and uploads that same tree.\n")'
-          gh pr create --base main --head sync/models-from-bucket \
-            --title "Sync models from the CDN bucket" \
-            --body-file /tmp/pr-body.md
