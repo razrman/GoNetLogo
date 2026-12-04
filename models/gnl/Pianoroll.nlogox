@@ -29,6 +29,7 @@ globals [
   song-end
   restart?
   at-end?
+  group-rows
 ]
 
 breed [ bars bar ]
@@ -62,6 +63,7 @@ to setup
   on-chooser "edit-track" "choose-edit-track"
   on-chooser "track-instrument" "choose-track-instrument"
   fill-track-chooser
+  fill-folder-chooser
   choose-folder
   reset-ticks
 end
@@ -130,15 +132,30 @@ to rewind-music
   draw-keyboard
 end
 
-;; The folder chooser shows group labels. midi:files and midi:file-url
-;; take the CDN directory midi/<slug>.
+;; group-rows is the CDN menu. Each row is [label slug]. midi:groups
+;; reads assets/midi/manifest.json and falls back to the six built-in
+;; groups. The first row is the setup default. The chooser in this file
+;; still lists those six so the menu is not empty before setup.
+to fill-folder-chooser
+  set group-rows midi:groups
+  let labels []
+  if is-list? group-rows [
+    foreach group-rows [ row ->
+      set labels lput (item 0 row) labels
+    ]
+  ]
+  if empty? labels [ stop ]
+  set folder item 0 labels
+  set-chooser-items "folder" labels
+end
+
+;; midi:files and midi:file-url take the CDN directory midi/<slug>.
 to-report midi-folder
-  if folder = "fox trot" [ report "midi/foxtrot" ]
-  if folder = "jazz" [ report "midi/jazz" ]
-  if folder = "ragtime" [ report "midi/ragtime" ]
-  if folder = "blues" [ report "midi/blues" ]
-  if folder = "Joplin" [ report "midi/joplin" ]
-  if folder = "unclassified" [ report "midi/unclassified" ]
+  if is-list? group-rows [
+    foreach group-rows [ row ->
+      if item 0 row = folder [ report (word "midi/" item 1 row) ]
+    ]
+  ]
   report ""
 end
 
@@ -781,7 +798,7 @@ Each track with notes is one line, in that track's color. A song with one track 
 
 Pianoroll loads a General MIDI file and plays it as a falling-note piano roll. Colored bars drop onto an 88-key keyboard. A key lights up in the note's color while it sounds. Each track has its own color.
 
-The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. The folder menu groups them as fox trot, jazz, ragtime, blues, Joplin, and unclassified. The model uses the sound extension for playback and the midi extension to read the file.
+The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. Setup fills the folder menu from the CDN group list. The built-in fallback is fox trot, jazz, ragtime, blues, Joplin, and unclassified. The model uses the sound extension for playback and the midi extension to read the file.
 
 ## HOW IT WORKS
 
@@ -809,7 +826,7 @@ The instrument menu changes every track that is still "from file". The track men
 
 The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter.
 
-The folder menu lists fox trot, jazz, ragtime, blues, Joplin, and unclassified. Fox trot is selected when the model opens. Those names are the CDN groups `midi/foxtrot`, `midi/jazz`, `midi/ragtime`, `midi/blues`, `midi/joplin`, and `midi/unclassified`. The file list comes from `manifest.json` in the group. The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. If that manifest cannot be fetched, the model uses a short built-in list for the group. `scripts/upload-midi-manifest.sh` rebuilds one group's manifest from the bucket and uploads only the JSON.
+The folder menu comes from `assets/midi/manifest.json` (`midi:groups`). The first group is selected at setup. Each group's files come from `assets/midi/<slug>/manifest.json`. If the group list cannot be fetched, the menu is fox trot, jazz, ragtime, blues, Joplin, and unclassified, in that order. A missing file manifest uses a short built-in list for that group. `scripts/upload-midi-manifest.sh` rebuilds one group's file list and refreshes the group menu from the bucket folders, keeping labels already in the menu.
 
 `midi:base` is `GONETLOGO_MIDI_BASE`, or `VITE_MIDI_BASE`, or `https://app.sapienexmachina.si/assets/`. The web UI reads `VITE_MIDI_BASE` the same way it reads `VITE_SOUNDFONT_BASE`.
 

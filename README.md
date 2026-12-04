@@ -143,6 +143,12 @@ HOURS=6 ./scripts/top-ips.sh
 
 The script uses the AWS CLI. `AWS_PROFILE` defaults to `gonetlogo`. `HOURS` defaults to 24. It prints each client IP with its request count and the first and last time it was seen. `ALB_LOG_BUCKET` and `CF_LOG_BUCKET` override the bucket names.
 
+## Models without a deploy
+
+Model files and the Pianoroll folder menu can be updated in the landing bucket without building an image. The production server reads `https://app.sapienexmachina.si/assets/models/manifest.json` and falls back to the copies in the image when that fetch fails. Local dev stays on disk unless `GONETLOGO_MODELS_CDN` is set. `GONETLOGO_MODELS_CDN=off` turns the fetch off even in production. `cmd/modelcheck` always reads local files.
+
+`scripts/sync-models.sh` uploads the repo to the bucket. `scripts/reindex-bucket.sh` rebuilds the manifests from the bucket. The Reindex models workflow opens a pull request for `models/gnl` and the tracked manifests. It does not push to `main`. The details, including what to configure in AWS and how the two directions handle a conflict, are in [docs/models-cdn.md](docs/models-cdn.md).
+
 ## macOS (Apple Silicon)
 
 These scripts install, build, and run GoNetLogo on a Mac with Apple Silicon (arm64), including a Mac mini M4. GoNetLogo runs as a plain executable. The scripts use the bash and BSD tools that ship with macOS.
@@ -273,7 +279,7 @@ Colors are NetLogo numbers in `[0, 140)`, with the fourteen base hues and the sa
 
 `models/` holds the original demo programs, the embedded sample `Robby the Robot.nlogo` (CC0; the citation is in `models/README.md`), `models/library/`, an unmodified snapshot of the NetLogo Models Library, and `models/gnl/`, the GoNetLogo models. Library files keep their own licenses, mostly CC BY-NC-SA 3.0, some public domain. See `models/library/README.md` and `models/README.md`. `Robby the Robot.nlogo` stays at that path so existing demos and tests keep working. The library copy of the same model is the current `.nlogox` file.
 
-`loadModel` still serves only the embedded demos. **Open model…** in the web UI starts at the models root, which lists the NetLogo library and the GoNetLogo models, and loads the chosen file with `loadModelFile`. A file in `gnl/` loads a companion, such as `swatch.png`, from that same folder. Beatbox's patterns are resources inside the model file. If that folder cannot be resolved, the button falls back to choosing a file on this computer (`loadModelSource`). `GONETLOGO_MODELS_DIR` overrides the Open folder when it names an existing directory. A missing override is ignored. `MODELS_DIR` is the only directory the server will read. When it is unset, GoNetLogo looks for `models/` from the working directory and from the executable, including `bin/`. Absolute paths and any `..` segment are rejected. The browser can list `GONETLOGO_MODELS_DIR` only when that directory is inside `MODELS_DIR`. The Docker image copies the whole `models/` tree, including `library/` and `gnl/`, to `/models`.
+`loadModel` still serves only the embedded demos. **Open model…** in the web UI starts at the models root, which lists the NetLogo library and the GoNetLogo models, and loads the chosen file with `loadModelFile`. A file in `gnl/` loads a companion, such as `swatch.png`, from that same folder. Beatbox's patterns are resources inside the model file. If that folder cannot be resolved, the button falls back to choosing a file on this computer (`loadModelSource`). `GONETLOGO_MODELS_DIR` overrides the Open folder when it names an existing directory. A missing override is ignored. `MODELS_DIR` is the only directory the server will read. When it is unset, GoNetLogo looks for `models/` from the working directory and from the executable, including `bin/`. Absolute paths and any `..` segment are rejected. The browser can list `GONETLOGO_MODELS_DIR` only when that directory is inside `MODELS_DIR`. The Docker image copies the whole `models/` tree, including `library/` and `gnl/`, to `/models`. In production the Open browser prefers the CDN catalog described in [docs/models-cdn.md](docs/models-cdn.md) and uses this tree when the CDN is off or unreachable.
 
 | Model | What it shows |
 | --- | --- |

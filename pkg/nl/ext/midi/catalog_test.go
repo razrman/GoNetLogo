@@ -154,6 +154,68 @@ func TestParseManifestBareArray(t *testing.T) {
 	}
 }
 
+func TestGroupsManifestThenFallback(t *testing.T) {
+	var manifest []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/assets/midi/manifest.json" {
+			http.NotFound(w, r)
+			return
+		}
+		if manifest == nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write(manifest)
+	}))
+	defer srv.Close()
+	resetGroupCache()
+	t.Cleanup(resetGroupCache)
+	base := srv.URL + "/assets/"
+	t.Setenv("GONETLOGO_MIDI_BASE", base)
+	t.Setenv("VITE_MIDI_BASE", "")
+	policy := makePolicy(base, "")
+	got := groupsAt(base, policy)
+	if len(got) != len(midiGroups) || got[0].Slug != "foxtrot" || got[0].Label != "fox trot" {
+		t.Fatalf("fallback %+v", got)
+	}
+	manifest = []byte(`{"groups":[{"slug":"waltz","label":"Waltz"},{"slug":"foxtrot","label":"fox trot"}]}`)
+	resetGroupCache()
+	got = groupsAt(base, policy)
+	if len(got) != 2 || got[0].Slug != "waltz" || got[0].Label != "Waltz" || got[1].Slug != "foxtrot" {
+		t.Fatalf("manifest %+v", got)
+	}
+	folder := canonicalFolder("Waltz")
+	if folder != "midi/waltz" {
+		t.Fatalf("label map %s", folder)
+	}
+	if _, err := parseGroups([]byte(`{"groups":[{"slug":"../x","label":"nope"}]}`)); err == nil {
+		t.Fatal("accepted a bad slug")
+	}
+	if _, err := parseGroups([]byte(`{"groups":[]}`)); err == nil {
+		t.Fatal("accepted an empty group list")
+	}
+}
+
+func TestRepoGroupManifestMatchesBuiltin(t *testing.T) {
+	root := repoRoot(t)
+	body, err := os.ReadFile(filepath.Join(root, "assets", "midi", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseGroups(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(midiGroups) {
+		t.Fatalf("group count %d", len(got))
+	}
+	for i, g := range midiGroups {
+		if got[i].Slug != g.slug || got[i].Label != g.label {
+			t.Fatalf("group %d %+v want %s %s", i, got[i], g.label, g.slug)
+		}
+	}
+}
+
 func TestRepoManifestsMatchGroups(t *testing.T) {
 	root := repoRoot(t)
 	counts := map[string]int{

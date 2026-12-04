@@ -3,12 +3,15 @@ import { test } from 'node:test'
 import {
   DEFAULT_MIDI_BASE,
   FALLBACK_FILES,
+  FALLBACK_GROUPS,
   canonicalFolder,
   encodePathSegment,
   filesFor,
+  groupsManifestURL,
   manifestURL,
   midiBase,
   midiFileURL,
+  parseGroups,
   parseManifest,
   resolveMidiBase,
 } from './midi.ts'
@@ -75,6 +78,22 @@ test("every group's file URL encodes '#' and spaces, and keeps the slash", () =>
   )
   assert.equal(canonicalFolder('midi/../secret'), '')
   assert.equal(canonicalFolder('midi/foxtrot/extra'), '')
+})
+
+test('the group manifest is menu order and falls back to the six built-in groups', () => {
+  assert.equal(groupsManifestURL(DEFAULT_MIDI_BASE), `${DEFAULT_MIDI_BASE}midi/manifest.json`)
+  assert.equal(FALLBACK_GROUPS[0]?.slug, 'foxtrot')
+  assert.equal(FALLBACK_GROUPS[0]?.label, 'fox trot')
+  assert.equal(FALLBACK_GROUPS.length, 6)
+  const parsed = parseGroups(
+    '{"groups":[{"slug":"waltz","label":"Waltz"},{"slug":"foxtrot","label":"fox trot"}]}',
+  )
+  assert.deepEqual(parsed, [
+    { slug: 'waltz', label: 'Waltz' },
+    { slug: 'foxtrot', label: 'fox trot' },
+  ])
+  assert.equal(parseGroups('{"groups":[{"slug":"../x","label":"nope"}]}'), null)
+  assert.equal(parseGroups('{"groups":[]}'), null)
 })
 
 test('a manifest replaces the fallback list, and a missing one does not', () => {

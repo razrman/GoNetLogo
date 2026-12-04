@@ -60,11 +60,14 @@ func TestPianorollRuns(t *testing.T) {
 	// setup fills the file menu from the folder manifest. Point that fetch
 	// at a local server so the checker does not wait on the public CDN.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/assets/midi/foxtrot/manifest.json" {
+		switch r.URL.Path {
+		case "/assets/midi/manifest.json":
+			_, _ = w.Write([]byte(`{"groups":[{"slug":"foxtrot","label":"fox trot"},{"slug":"jazz","label":"jazz"},{"slug":"ragtime","label":"ragtime"},{"slug":"blues","label":"blues"},{"slug":"joplin","label":"Joplin"},{"slug":"unclassified","label":"unclassified"}]}`))
+		case "/assets/midi/foxtrot/manifest.json":
 			_, _ = w.Write([]byte(`{"files":["short.mid"]}`))
-			return
+		default:
+			http.NotFound(w, r)
 		}
-		http.NotFound(w, r)
 	}))
 	defer srv.Close()
 	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
@@ -323,6 +326,18 @@ func contains(xs []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestCheckUsesLocalFileWhenModelCDNIsSet(t *testing.T) {
+	// modelcheck reads the path it was given. A CDN setting must not
+	// change that, even when the URL is not a server.
+	t.Setenv("GONETLOGO_MODELS_CDN", "http://127.0.0.1:1/assets/")
+	t.Setenv("GONETLOGO_PRODUCTION", "1")
+	root := modelsRoot(t)
+	res := Check(filepath.Join(root, "fire.nlogo"), Options{SkipRun: true, Seed: 1})
+	if !res.CompileOK {
+		t.Fatalf("stage %s: %s", res.Stage, res.Error)
+	}
 }
 
 func modelsRoot(t *testing.T) string {

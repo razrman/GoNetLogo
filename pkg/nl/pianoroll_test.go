@@ -422,6 +422,52 @@ func midiTrack(events ...midiEv) []byte {
 	return append(out, body...)
 }
 
+func TestPianorollGroupsFromManifest(t *testing.T) {
+	note := midiFile(0, 480, midiTrack(
+		midiEv{0, []byte{0x90, 60, 80}},
+		midiEv{480, []byte{0x80, 60, 0}},
+		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+	))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/midi/manifest.json":
+			_, _ = w.Write([]byte(`{"groups":[{"slug":"waltz","label":"Waltz"},{"slug":"foxtrot","label":"fox trot"}]}`))
+		case "/assets/midi/waltz/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["waltz.mid"]}`))
+		case "/assets/midi/waltz/waltz.mid":
+			_, _ = w.Write(note)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+
+	model := loadModel(t, "gnl/Pianoroll.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatalf("setup: %v\n%s", err, vm.Output())
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "folder")); got != "Waltz" {
+		t.Fatalf("default folder %q output %q", got, vm.Output())
+	}
+	over := vm.ChooserOverlays()["folder"]
+	if len(over.Items) != 2 || over.Items[0] != "Waltz" || over.Items[1] != "fox trot" || over.Current != 0 {
+		t.Fatalf("folder menu %+v", over)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "song-file")); got != "waltz.mid" {
+		t.Fatalf("file %q output %q", got, vm.Output())
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "midi-folder")); got != "midi/waltz" {
+		t.Fatalf("slug %q", got)
+	}
+}
+
 func manifestJSON(files []string) []byte {
 	body, err := json.Marshal(map[string][]string{"files": files})
 	if err != nil {
