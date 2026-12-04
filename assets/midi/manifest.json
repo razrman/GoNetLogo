@@ -1,0 +1,28 @@
+{
+  "groups": [
+    {
+      "slug": "foxtrot",
+      "label": "fox trot"
+    },
+    {
+      "slug": "jazz",
+      "label": "jazz"
+    },
+    {
+      "slug": "ragtime",
+      "label": "ragtime"
+    },
+    {
+      "slug": "blues",
+      "label": "blues"
+    },
+    {
+      "slug": "joplin",
+      "label": "Joplin"
+    },
+    {
+      "slug": "unclassified",
+      "label": "unclassified"
+    }
+  ]
+}

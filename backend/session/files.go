@@ -66,10 +66,6 @@ func OpenPath() (string, bool) {
 // directory returns Available false and no error so the client can fall
 // back to a local file chooser.
 func ListFolder(rel string) (LibraryListing, error) {
-	root, err := ModelsDir()
-	if err != nil {
-		return LibraryListing{}, nil
-	}
 	rel = strings.TrimSpace(rel)
 	rel = strings.Trim(strings.ReplaceAll(rel, "\\", "/"), "/")
 	if rel == "." {
@@ -79,6 +75,15 @@ func ListFolder(rel string) (LibraryListing, error) {
 		if err := rejectModelPath(rel); err != nil {
 			return LibraryListing{}, err
 		}
+	}
+	// A live CDN catalog is the Open browser. A failed or disabled
+	// catalog falls through to the files copied into the image.
+	if listing, ok, err := listFolderFromCDN(rel); ok || err != nil {
+		return listing, err
+	}
+	root, err := ModelsDir()
+	if err != nil {
+		return LibraryListing{}, nil
 	}
 	full := root
 	if rel != "" {
@@ -210,6 +215,9 @@ func OpenModelImage(rel string) (*os.File, string, error) {
 	if !ok {
 		return nil, "", fmt.Errorf("not an image")
 	}
+	if f, ok := openImageFromCDN(rel); ok {
+		return f, ctype, nil
+	}
 	root, err := ModelsDir()
 	if err != nil {
 		return nil, "", err
@@ -253,10 +261,26 @@ func isLibraryModel(name string) bool {
 	}
 }
 
-// readModelFile reads a .nlogo or .nlogox file from ModelsDir.
+// readModelFile reads a .nlogo or .nlogox file. A live CDN catalog is
+// tried first. staged is the cached absolute path when the bytes came
+// from the CDN, and empty when they came from ModelsDir. path must be
+// relative. Any ".." segment, an absolute path, or a symlink that
+// resolves outside the directory is rejected before the file is used.
+func readModelFile(path string) (name, content, staged string, err error) {
+	if err := rejectModelPath(path); err != nil {
+		return "", "", "", err
+	}
+	if name, content, staged, ok := readModelFromCDN(path); ok {
+		return name, content, staged, nil
+	}
+	name, content, err = readModelFromDisk(path)
+	return name, content, "", err
+}
+
+// readModelFromDisk reads a .nlogo or .nlogox file from ModelsDir.
 // path must be relative. Any ".." segment, an absolute path, or a symlink
 // that resolves outside the directory is rejected before the file is used.
-func readModelFile(path string) (string, string, error) {
+func readModelFromDisk(path string) (string, string, error) {
 	if err := rejectModelPath(path); err != nil {
 		return "", "", err
 	}

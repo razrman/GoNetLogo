@@ -6,9 +6,12 @@
 // reads that same variable, then GONETLOGO_MIDI_BASE, so one setting
 // covers a dev build and the process that parses the file.
 //
-// Groups live at <base>midi/<slug>/. Folders have no directory listing.
-// manifest.json names the files. A missing manifest uses FALLBACK_FILES,
-// a short list of names that are on the CDN. The full lists are in
+// Groups live at <base>midi/<slug>/. The menu itself is
+// <base>midi/manifest.json ({"groups":[{"slug","label"},...]}). The
+// model reads that through midi:groups. This module keeps the same
+// six as the fallback when that file is missing. Folders have no
+// directory listing. manifest.json in the group names the files.
+// A missing file manifest uses FALLBACK_FILES. The full lists are in
 // assets/midi/<slug>/manifest.json.
 
 export const DEFAULT_MIDI_BASE = 'https://app.sapienexmachina.si/assets/'
@@ -103,6 +106,47 @@ export function midiFileURL(folder: string, name: string, base = midiBase()): st
   const file = encodePathSegment(name.trim())
   if (dir === '') return `${base}${file}`
   return `${base}${dir}/${file}`
+}
+
+export type MidiGroup = { slug: string; label: string }
+
+export const FALLBACK_GROUPS: readonly MidiGroup[] = MIDI_GROUPS
+
+export function groupsManifestURL(base = midiBase()): string {
+  return `${base}midi/manifest.json`
+}
+
+// parseGroups reads {"groups":[{"slug","label"},...]}. Order is the
+// menu order. The first group is the default. A bad entry rejects the
+// document so the caller can use FALLBACK_GROUPS.
+export function parseGroups(text: string): MidiGroup[] | null {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!data || typeof data !== 'object' || !Array.isArray((data as { groups?: unknown }).groups)) return null
+  const groups: MidiGroup[] = []
+  const slugs = new Set<string>()
+  const labels = new Set<string>()
+  for (const item of (data as { groups: unknown[] }).groups) {
+    if (!item || typeof item !== 'object') return null
+    const slug = (item as { slug?: unknown }).slug
+    const label = (item as { label?: unknown }).label
+    if (typeof slug !== 'string' || typeof label !== 'string') return null
+    const cleanSlug = slug.trim()
+    const cleanLabel = label.trim()
+    if (!/^[A-Za-z0-9._-]{1,80}$/.test(cleanSlug) || cleanSlug === '.' || cleanSlug === '..') return null
+    if (cleanLabel === '' || cleanLabel.length > 80 || /[/\\]|\.\./.test(cleanLabel)) return null
+    const slugKey = cleanSlug.toLowerCase()
+    const labelKey = cleanLabel.toLowerCase()
+    if (slugs.has(slugKey) || labels.has(labelKey)) return null
+    slugs.add(slugKey)
+    labels.add(labelKey)
+    groups.push({ slug: cleanSlug, label: cleanLabel })
+  }
+  return groups.length > 0 ? groups : null
 }
 
 export function manifestURL(folder: string, base = midiBase()): string {

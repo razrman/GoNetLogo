@@ -969,11 +969,23 @@ func (s *Session) useModel(name, content string) error {
 // to the models directory, copied so the caller can reuse its variable.
 // nil clears it: the text did not come from that directory.
 func (s *Session) useModelFrom(name, content string, modelDir *string) error {
+	return s.useModelFromStaged(name, content, modelDir, "")
+}
+
+// useModelFromStaged is useModelFrom with an optional staged file.
+// staged is set when the bytes came from the CDN. It is the absolute
+// path of the cached model, so __includes and bitmap:import read the
+// CDN copies instead of the copies baked into the image. Empty keeps
+// the image directory.
+func (s *Session) useModelFromStaged(name, content string, modelDir *string, staged string) error {
 	n := len(content)
 	m, err := nl.ParseModel(name, content)
 	if err != nil {
 		logModel("model compile failed", s.id, name, n, err)
 		return err
+	}
+	if staged != "" {
+		m.Path = staged
 	}
 	vm, err := m.NewVM(0)
 	if err != nil {
@@ -995,6 +1007,11 @@ func (s *Session) useModelFrom(name, content string, modelDir *string) error {
 		s.modelDir = &dir
 	}
 	s.installLocked(name, m, vm)
+	// installLocked points ModelDir at the image tree. A CDN load has
+	// to put it back on the cache, or companion files stay stale.
+	if staged != "" && s.vm != nil {
+		s.vm.ModelDir = filepath.Dir(staged)
+	}
 	s.modelSource = content
 	s.uploadPath = ""
 	s.broadcastLocked()
@@ -1153,16 +1170,17 @@ func (s *Session) keepUpload(filename, source string) {
 	}
 }
 
-// LoadModelFile reads one model from the server models directory
+// LoadModelFile reads one model from the CDN catalog when that catalog
+// is enabled, and otherwise from the server models directory
 // (MODELS_DIR, default ./models). Paths that leave that directory are rejected.
 func (s *Session) LoadModelFile(path string) error {
-	name, content, err := readModelFile(path)
+	name, content, staged, err := readModelFile(path)
 	if err != nil {
 		slog.Warn("model load failed", "session", s.id, "model", path, "err", err)
 		return err
 	}
 	dir := modelDirectory(path)
-	return s.useModelFrom(name, content, &dir)
+	return s.useModelFromStaged(name, content, &dir, staged)
 }
 
 // SetCode recompiles the editor buffer. A failed compile keeps the

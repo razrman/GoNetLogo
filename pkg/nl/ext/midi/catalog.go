@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"gonetlogo/pkg/nl/ext"
@@ -22,7 +23,8 @@ const DefaultBase = "https://app.sapienexmachina.si/assets/"
 
 const maxFetch = 16 << 20
 
-// midiGroups is the folder menu, in the order the model shows it.
+// midiGroups is the built-in folder menu, in menu order. The first
+// entry is the default. The live menu is assets/midi/manifest.json.
 // label is the chooser text. slug is the directory under assets/midi/.
 var midiGroups = []struct {
 	label string
@@ -32,7 +34,7 @@ var midiGroups = []struct {
 	{"jazz", "jazz"},
 	{"ragtime", "ragtime"},
 	{"blues", "blues"},
-	{"joplin", "joplin"},
+	{"Joplin", "joplin"},
 	{"unclassified", "unclassified"},
 }
 
@@ -67,6 +69,147 @@ var fallbackFiles = map[string][]string{
 }
 
 const fetchTimeout = 20 * time.Second
+
+const groupCacheTTL = 30 * time.Second
+
+// midiGroup is one Pianoroll folder. Label is the chooser text.
+// Slug is the directory under assets/midi/.
+type midiGroup struct {
+	Label string
+	Slug  string
+}
+
+func builtinGroups() []midiGroup {
+	out := make([]midiGroup, len(midiGroups))
+	for i, g := range midiGroups {
+		out[i] = midiGroup{Label: g.label, Slug: g.slug}
+	}
+	return out
+}
+
+var (
+	groupMu        sync.Mutex
+	groupCacheBase string
+	groupCacheAt   time.Time
+	groupCacheRows []midiGroup
+)
+
+func resetGroupCache() {
+	groupMu.Lock()
+	groupCacheBase = ""
+	groupCacheAt = time.Time{}
+	groupCacheRows = nil
+	groupMu.Unlock()
+}
+
+// knownGroups is the last successful group list for the current base,
+// or the built-in six when nothing has been fetched. It does not fetch,
+// so file URL tests stay offline.
+func knownGroups() []midiGroup {
+	base := Base()
+	groupMu.Lock()
+	defer groupMu.Unlock()
+	if groupCacheRows != nil && groupCacheBase == base && time.Since(groupCacheAt) < groupCacheTTL {
+		return append([]midiGroup(nil), groupCacheRows...)
+	}
+	return builtinGroups()
+}
+
+// Groups is the folder menu. It fetches <base>midi/manifest.json.
+// A missing manifest, or any other fetch or parse failure, returns the
+// built-in six groups. Order is menu order. The first group is the default.
+func Groups() []midiGroup {
+	return groupsAt(Base(), currentPolicy())
+}
+
+func groupsAt(base string, p fetchPolicy) []midiGroup {
+	base = withSlash(base)
+	groupMu.Lock()
+	if groupCacheRows != nil && groupCacheBase == base && time.Since(groupCacheAt) < groupCacheTTL {
+		rows := append([]midiGroup(nil), groupCacheRows...)
+		groupMu.Unlock()
+		return rows
+	}
+	groupMu.Unlock()
+	rows, err := fetchGroups(base+"midi/manifest.json", p)
+	if err != nil || len(rows) == 0 {
+		return builtinGroups()
+	}
+	groupMu.Lock()
+	groupCacheBase = base
+	groupCacheAt = time.Now()
+	groupCacheRows = append([]midiGroup(nil), rows...)
+	groupMu.Unlock()
+	return rows
+}
+
+func fetchGroups(rawURL string, p fetchPolicy) ([]midiGroup, error) {
+	body, err := httpGet(rawURL, 1<<20, p)
+	if err != nil {
+		return nil, err
+	}
+	return parseGroups(body)
+}
+
+func parseGroups(body []byte) ([]midiGroup, error) {
+	var doc struct {
+		Groups []struct {
+			Slug  string `json:"slug"`
+			Label string `json:"label"`
+		} `json:"groups"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil || doc.Groups == nil {
+		return nil, fmt.Errorf("midi groups manifest is not a group list")
+	}
+	out := make([]midiGroup, 0, len(doc.Groups))
+	seenSlug := map[string]bool{}
+	seenLabel := map[string]bool{}
+	for _, g := range doc.Groups {
+		slug := strings.TrimSpace(g.Slug)
+		label := strings.TrimSpace(g.Label)
+		if !validGroupSlug(slug) || !validGroupLabel(label) {
+			return nil, fmt.Errorf("midi groups manifest has a bad group")
+		}
+		slugKey := strings.ToLower(slug)
+		labelKey := strings.ToLower(label)
+		if seenSlug[slugKey] || seenLabel[labelKey] {
+			return nil, fmt.Errorf("midi groups manifest repeats a group")
+		}
+		seenSlug[slugKey] = true
+		seenLabel[labelKey] = true
+		out = append(out, midiGroup{Label: label, Slug: slug})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("midi groups manifest is empty")
+	}
+	return out, nil
+}
+
+func validGroupSlug(s string) bool {
+	if s == "" || s == "." || s == ".." || len(s) > 80 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func validGroupLabel(s string) bool {
+	if s == "" || len(s) > 80 || strings.Contains(s, "/") || strings.Contains(s, "\\") || strings.Contains(s, "..") {
+		return false
+	}
+	for _, r := range s {
+		if r < 32 || r == 127 {
+			return false
+		}
+	}
+	return true
+}
 
 // Base is GONETLOGO_MIDI_BASE, then VITE_MIDI_BASE, then DefaultBase.
 // VITE_MIDI_BASE is the same variable the web UI reads, so one setting
@@ -123,9 +266,11 @@ func joinFileURL(base, folder, name string) (string, error) {
 func canonicalFolder(folder string) string {
 	trimmed := strings.Trim(strings.TrimSpace(folder), "/")
 	key := strings.ToLower(trimmed)
-	for _, g := range midiGroups {
-		if key == g.label || key == g.slug || key == "midi/"+g.slug {
-			return "midi/" + g.slug
+	for _, g := range knownGroups() {
+		label := strings.ToLower(g.Label)
+		slug := strings.ToLower(g.Slug)
+		if key == label || key == slug || key == "midi/"+slug {
+			return "midi/" + g.Slug
 		}
 	}
 	return cleanFolder(trimmed)

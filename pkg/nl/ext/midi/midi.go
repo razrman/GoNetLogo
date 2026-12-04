@@ -17,6 +17,7 @@ func init() {
 			{Name: "tracks", Argc: 1, Kind: ext.Reporter, Run: tracks},
 			{Name: "channels", Argc: 1, Kind: ext.Reporter, Run: channels},
 			{Name: "files", Argc: 1, Kind: ext.Reporter, Run: files},
+			{Name: "groups", Kind: ext.Reporter, Run: groups},
 			{Name: "base", Kind: ext.Reporter, Run: base},
 			{Name: "file-url", Argc: 2, Kind: ext.Reporter, Run: fileURL},
 		},
@@ -145,6 +146,18 @@ func files(ctx ext.Context, args []any) (any, error) {
 
 func base(ctx ext.Context, _ []any) (any, error) {
 	return ctx.String(Base()), nil
+}
+
+// groups reports the folder menu as a list of [label slug] pairs.
+// The order is the menu order. The first pair is the default.
+// A failed fetch of assets/midi/manifest.json returns the built-in six.
+func groups(ctx ext.Context, _ []any) (any, error) {
+	rows := Groups()
+	items := make([]any, len(rows))
+	for i, g := range rows {
+		items[i] = ctx.List([]any{ctx.String(g.Label), ctx.String(g.Slug)})
+	}
+	return ctx.List(items), nil
 }
 
 func fileURL(ctx ext.Context, args []any) (any, error) {

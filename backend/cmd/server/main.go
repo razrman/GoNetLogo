@@ -101,6 +101,7 @@ func main() {
 	} else {
 		slog.Info("model files confined", "dir", dir)
 	}
+	slog.Info("model catalog", "cdn", session.ModelsCDNSummary())
 	if dir, ok := models.OpenDir(); ok {
 		slog.Info("model open folder", "dir", dir)
 	} else {

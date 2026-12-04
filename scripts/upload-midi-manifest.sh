@@ -25,11 +25,26 @@
 #
 # --no-list uploads the manifest already in the repo. --no-upload writes
 # the file and does not call s3 cp.
+#
+# After the group file list, the top-level menu assets/midi/manifest.json
+# is rebuilt from the bucket's group folders. Labels already in that
+# file are kept. A new folder's label is its slug. AWS_PROFILE overrides
+# the profile. When AWS_PROFILE is unset, the profile stays gonetlogo.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 bucket=s3://sapienexmachina-landing-457504029722
-profile=gonetlogo
+# Unset AWS_PROFILE keeps the historical gonetlogo profile. An empty
+# AWS_PROFILE uses the default credential chain.
+profile=${AWS_PROFILE-gonetlogo}
+
+aws_cli() {
+  if [[ -n "$profile" ]]; then
+    command aws --profile "$profile" "$@"
+  else
+    command aws "$@"
+  fi
+}
 
 folder=${1:-}
 case "$folder" in
@@ -60,7 +75,7 @@ mkdir -p "$(dirname "$dest")"
 if [[ "$list" -eq 1 ]]; then
   tmp=$(mktemp)
   trap 'rm -f "$tmp"' EXIT
-  aws --profile "$profile" s3 ls "$bucket/assets/midi/$folder/" | while read -r _date _time _size name; do
+  aws_cli s3 ls "$bucket/assets/midi/$folder/" | while read -r _date _time _size name; do
     case "$name" in
       *.mid|*.MID) printf '%s\n' "$name" ;;
     esac
@@ -91,10 +106,35 @@ if [[ ! -f "$dest" ]]; then
 fi
 
 if [[ "$upload" -eq 1 ]]; then
-  aws --profile "$profile" s3 cp "$dest" "$bucket/assets/midi/$folder/manifest.json" \
+  aws_cli s3 cp "$dest" "$bucket/assets/midi/$folder/manifest.json" \
     --content-type application/json \
     --cache-control 'public, max-age=300'
   echo "uploaded $dest to $bucket/assets/midi/$folder/manifest.json"
 else
   echo "not uploaded (--no-upload): $dest"
+fi
+
+# Refresh the top-level menu. Labels already in assets/midi/manifest.json
+# stay. A new bucket folder gets its slug as the label. With --no-list
+# the named group is added if it is missing, and other groups stay.
+groups="$root/assets/midi/manifest.json"
+mkdir -p "$(dirname "$groups")"
+if [[ "$list" -eq 1 ]]; then
+  prefixes=$(mktemp)
+  slugs=$(mktemp)
+  aws_cli s3api list-objects-v2 --bucket sapienexmachina-landing-457504029722 \
+    --prefix "assets/midi/" --delimiter "/" --output json > "$prefixes"
+  python3 "$root/scripts/midi_groups.py" prefixes "$prefixes" > "$slugs"
+  python3 "$root/scripts/midi_groups.py" merge "$slugs" "$groups" "$groups"
+  rm -f "$prefixes" "$slugs"
+else
+  python3 "$root/scripts/midi_groups.py" ensure-slug "$folder" "$groups" "$groups"
+fi
+if [[ "$upload" -eq 1 ]]; then
+  aws_cli s3 cp "$groups" "$bucket/assets/midi/manifest.json" \
+    --content-type application/json \
+    --cache-control 'public, max-age=300'
+  echo "uploaded $groups to $bucket/assets/midi/manifest.json"
+else
+  echo "not uploaded (--no-upload): $groups"
 fi
