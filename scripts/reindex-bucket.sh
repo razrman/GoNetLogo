@@ -2,8 +2,8 @@
 # Rebuild manifests from the landing bucket, then optionally copy the
 # bucket's GoNetLogo models back into the repo.
 #
-# This is the reverse of scripts/sync-models.sh. The bucket is the
-# source of truth for this run. It does not push to git.
+# The bucket is the source of truth for this run. It does not push
+# to git.
 #
 #   AWS_PROFILE=gonetlogo scripts/reindex-bucket.sh
 #   scripts/reindex-bucket.sh --no-upload

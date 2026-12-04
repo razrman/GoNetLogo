@@ -2,14 +2,9 @@
 
 Model files and Pianoroll's folder menu can change without a Docker build or a task deploy. The bytes live in the landing bucket `sapienexmachina-landing-457504029722` (us-west-2) and are served at `https://app.sapienexmachina.si/assets/`. CloudFront's `/assets/*` behavior uses the CachingOptimized policy, which ignores query strings and honors `Cache-Control` between one second and one year. Cache busting is therefore a new object key, not a query parameter.
 
-There are two directions.
+S3 is the source of truth for GoNetLogo content: extra models, MIDI files and groups, and the manifests. Git carries the stock NetLogo library in `models/library/` and the copies that are baked into the image. Production uses those image copies only when a CDN fetch fails.
 
-| Direction | Command | Who wins |
-| --- | --- | --- |
-| Repo to bucket | `scripts/sync-models.sh` | The git tree |
-| Bucket to repo | `scripts/reindex-bucket.sh` | The bucket, and git changes only through a pull request |
-
-Run one direction at a time. The direction that finishes last is what the site serves after the manifest cache expires.
+Upload the files to the bucket, under `assets/models/...` and `assets/midi/<group>/...`, then run Reindex models from `main` (Actions → Reindex models). The workflow is `workflow_dispatch` only. It rebuilds the manifests in the bucket and backfills missing `sha256/` objects. There is no repo change, no pull request, and no deploy. The site serves the new catalog after the manifest cache expires (60 seconds).
 
 ## What the server does
 
@@ -31,32 +26,7 @@ Companion files next to a CDN model (images, includes) are cached under the task
 
 Turn the CDN off for a local server with `GONETLOGO_MODELS_CDN=off`. Point a dev server at the public catalog with `GONETLOGO_MODELS_CDN=https://app.sapienexmachina.si/assets/`.
 
-## Repo to bucket
-
-```bash
-AWS_PROFILE=gonetlogo scripts/sync-models.sh
-scripts/sync-models.sh --no-upload
-scripts/sync-models.sh --dry-run
-```
-
-`AWS_PROFILE` is optional. Unset, the AWS CLI uses its usual credentials. `MODELS_BUCKET` overrides the bucket name.
-
-The script hashes `models/gnl/`, `models/library/`, root `*.nlogo` / `*.nlogox` / `*.nlogo3d` / `*.nlogox3d` files, and companion files under those trees. It skips `.go` and `.md`. It writes `assets/models/manifest.json`, uploads changed files to both the relative key and `models/sha256/<hash>`, and deletes relative keys that the previous manifest listed and the repo no longer has. It does not delete `models/sha256/` objects, and it does not delete anything outside `assets/models/` except that it also uploads `assets/midi/**/manifest.json` (JSON only, no `--delete`, so the `.mid` objects stay).
-
-An empty local tree is refused, so a bad checkout cannot publish an empty catalog.
-
-Cache-Control:
-
-| Object | Header |
-| --- | --- |
-| `assets/models/manifest.json` | `public, max-age=60` |
-| `assets/models/<path>` | `public, max-age=300` |
-| `assets/models/sha256/<hash>` | `public, max-age=31536000, immutable` |
-| `assets/midi/**/manifest.json` | `public, max-age=300` |
-
-The Sync models workflow runs on a push to `main` that touches `models/` or `assets/`. It does not build an image. Until AWS is configured it prints a note and exits successfully.
-
-## Bucket to repo
+## Reindex the bucket
 
 ```bash
 AWS_PROFILE=gonetlogo scripts/reindex-bucket.sh
@@ -68,19 +38,26 @@ This downloads `assets/models/` (not the `sha256/` keys), hashes every file, rew
 
 Labels already in the group manifest are kept. A folder that is new in the bucket is appended, in sorted order, with the label set to the slug. A folder that is gone is dropped. The six built-in labels live in the committed `assets/midi/manifest.json`, so a reindex does not rename "fox trot" or "Joplin" unless that file is edited.
 
-`--apply-repo` copies `assets/models/gnl/` onto `models/gnl/` and deletes repo files in `models/gnl/` that are not in the bucket. It does not copy `models/library`. If the bucket's `gnl/` prefix is missing or empty, `models/gnl/` is left alone.
+The objects you upload keep the cache headers from that upload. The script sets these headers on the objects it writes:
 
-The Reindex models workflow runs only when someone starts it from `main` (Actions → Reindex models). It checks out `main`, runs `reindex-bucket.sh --apply-repo`, and pushes `sync/models-from-bucket`. If that branch already exists it merges `main` into it (main wins a conflict, then the bucket snapshot is copied over `models/gnl` and the manifests) and adds a normal commit. It does not force-push and it does not push to `main`. It opens a pull request when one is not already open. Merging that pull request is what updates `main`. The Sync models workflow then runs and uploads the merged tree, so git and the bucket match.
+| Object | Header |
+| --- | --- |
+| `assets/models/manifest.json` | `public, max-age=60` |
+| `assets/models/sha256/<hash>` | `public, max-age=31536000, immutable` |
+| `assets/midi/**/manifest.json` | `public, max-age=300` |
+
+The Reindex models workflow runs only when someone starts it from `main` (Actions → Reindex models). It checks out `main` and runs `reindex-bucket.sh` with no extra flags. Upload the files to the bucket first. When the run finishes, the new manifests are in the bucket and the site serves them. There is no repo change, no pull request, and no deploy.
+
+`--apply-repo` copies `assets/models/gnl/` onto `models/gnl/` in a local checkout and deletes repo files in `models/gnl/` that are not in the bucket. It does not copy `models/library`. If the bucket's `gnl/` prefix is missing or empty, `models/gnl/` is left alone. The workflow never passes this flag. Publishing does not go through git.
 
 `scripts/upload-midi-manifest.sh` still rebuilds one group's file list. It also refreshes the top-level group manifest the same way. `AWS_PROFILE` overrides the profile. When `AWS_PROFILE` is unset, that script still uses the `gonetlogo` profile.
 
-## Conflicts
+## What lives where
 
-- **`models/gnl`.** Edit it in git and run the sync, or edit it in the bucket and merge the reindex pull request. Do not do both before one of them has landed. A reindex pull request that is merged after a newer git edit still contains the bucket's bytes, and the sync that follows the merge writes those bytes back to the bucket. Review the pull request before merging.
-- **`models/library`.** Git is the source of truth. The reindex pull request does not change it. A library file replaced only in the bucket is served until the next sync, which uploads the git file again. Change library models by editing git, not the bucket. The files stay the unmodified upstream snapshot.
-- **Manifests.** The reindex pull request carries the bucket's manifests. The sync uploads whatever is on `main`. Merging the pull request and letting the sync run brings them together.
-- **MIDI rolls.** The `.mid` objects are not in git. Sync and reindex upload JSON only. Deleting a roll is a bucket change. Reindex rewrites that group's file manifest and the group menu. The pull request updates those JSON files, not the rolls.
-- **Empty catalog.** Sync refuses to publish when the local tree has no model files. Reindex refuses to publish when the models prefix is empty, and it will not empty `models/gnl` in that case.
+- **Bucket.** Source of truth for GoNetLogo models, extra models, MIDI files and groups, and the manifests. Upload under `assets/models/...` and `assets/midi/<group>/...`, then run Reindex models.
+- **`models/library/` in git.** The stock NetLogo Models Library. Local dev and `cmd/modelcheck` read it from disk. The image includes it, and production uses that copy only when a CDN fetch fails.
+- **Image fallback.** The image also contains the `models/gnl` and `assets` copies from git at build time. Production uses those only when a catalog or file fetch fails. Reindex models does not update them. Changing the fallback is a normal commit and a deploy, which is separate from publishing to the bucket.
+- **Empty catalog.** Reindex refuses to publish when the models prefix is empty, and `--apply-repo` will not empty `models/gnl` in that case.
 
 ## Pianoroll folders
 
@@ -106,19 +83,19 @@ Prefer OIDC. Create a role that trusts `token.actions.githubusercontent.com` wit
 repo:razrman@1226040/GoNetLogo@1423386498:ref:refs/heads/main
 ```
 
-`gonetlogo-github-deploy` trusts only `repo:razrman@1226040/GoNetLogo@1423386498:environment:production`. These workflows do not use the production environment, so that role will not assume. A failed assume-role log shows the subject that was presented if the id form above is wrong.
+`gonetlogo-github-deploy` trusts only `repo:razrman@1226040/GoNetLogo@1423386498:environment:production`. Reindex models does not use the production environment, so that role will not assume. A failed assume-role log shows the subject that was presented if the id form above is wrong.
 
-Set the repository variable `AWS_MODELS_SYNC_ROLE_ARN` to the role ARN. Both workflows use it. Alternatively set the secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. When neither is set, the workflows skip the upload and exit successfully.
+Set the repository variable `AWS_MODELS_SYNC_ROLE_ARN` to the role ARN. Alternatively set the secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. When neither is set, the workflow skips the upload and exits successfully.
 
 The role needs, on bucket `sapienexmachina-landing-457504029722`:
 
 | Action | Resource |
 | --- | --- |
 | `s3:ListBucket` | the bucket, prefix `assets/models/` and `assets/midi/` |
-| `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` | `arn:aws:s3:::sapienexmachina-landing-457504029722/assets/models/*` |
+| `s3:GetObject`, `s3:PutObject` | `arn:aws:s3:::sapienexmachina-landing-457504029722/assets/models/*` |
 | `s3:GetObject`, `s3:PutObject` | `arn:aws:s3:::sapienexmachina-landing-457504029722/assets/midi/*` |
 
-`s3:DeleteObject` on `assets/models/*` is what removes a relative key the repo no longer has. The sync does not delete `assets/midi/*` objects. Reindex also calls `s3:HeadObject` through `s3api head-object`, which S3 authorizes as `s3:GetObject`.
+Reindex lists those prefixes, reads the objects, and puts the manifests and any missing `sha256/` object. It does not delete bucket objects. `s3api head-object` is authorized as `s3:GetObject`.
 
 Object layout:
 
