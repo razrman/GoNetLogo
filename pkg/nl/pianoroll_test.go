@@ -363,6 +363,109 @@ func TestPianorollStopsAtEnd(t *testing.T) {
 	}
 }
 
+func TestPianorollFitsEveryMidiPitch(t *testing.T) {
+	// Pitch is xcor = note - 21, so MIDI 0 and 127 sit on the side patches.
+	// A note whose start is exactly the look-ahead horizon used to map to
+	// max-pycor + 0.5, which is outside the world. A long note reaches
+	// past that edge and has to be clipped there.
+	// 480 ticks per quarter and the default 120 BPM make 960 ticks one second.
+	// The MIDI 44 note starts at exactly 5 seconds, the default look-ahead.
+	body := midiFile(0, 480, midiTrack(
+		midiEv{0, []byte{0x90, 0, 80}},
+		midiEv{0, []byte{0x90, 10, 90}},
+		midiEv{0, []byte{0x90, 127, 70}},
+		midiEv{480, []byte{0x80, 0, 0}},
+		midiEv{0, []byte{0x80, 127, 0}},
+		midiEv{4800 - 480, []byte{0x90, 44, 100}},
+		midiEv{960, []byte{0x80, 44, 0}},
+		midiEv{7680 - 5760, []byte{0x80, 10, 0}},
+		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+	))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/midi/foxtrot/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["wide.mid"]}`))
+		case "/assets/midi/foxtrot/wide.mid":
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+
+	model := loadModel(t, "gnl/Pianoroll.nlogox")
+	v := model.View
+	if v.MinPxcor != -21 || v.MaxPxcor != 106 || v.MinPycor != 0 || v.MaxPycor != 68 || v.PatchSize != 5 || v.W != 640 || v.H != 345 {
+		t.Fatalf("world %+v", v)
+	}
+	if v.MaxPxcor-v.MinPxcor+1 > 256 || v.MaxPycor-v.MinPycor+1 > 256 {
+		t.Fatalf("world exceeds MaxWorldSide: %+v", v)
+	}
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "look-ahead")); got != "5" {
+		t.Fatalf("look-ahead %s", got)
+	}
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/wide.mid")); err != nil {
+		t.Fatalf("load-path: %v", err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := vm.Call("go"); err != nil {
+			t.Fatalf("go %d: %v", i, err)
+		}
+	}
+	// The note at t = 5 sits on the horizon. Draw it there, then shrink
+	// the look-ahead so an already spawned bar would be computed above
+	// the new top.
+	if _, err := vm.ExecuteLine("set song-time 0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("refresh-roll"); err != nil {
+		t.Fatalf("horizon: %v\n%s", err, vm.Output())
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = -21]")); got != "1" {
+		t.Fatalf("MIDI 0 bars %s", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = 23]")); got != "1" {
+		t.Fatalf("MIDI 44 bars %s output %q", got, vm.Output())
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = 106]")); got != "1" {
+		t.Fatalf("MIDI 127 bars %s", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = -11]")); got != "1" {
+		t.Fatalf("MIDI 10 bars %s", got)
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "max [ycor] of bars >= max-pycor + 0.5")); got != "false" {
+		t.Fatalf("a bar crossed the top edge: %s", got)
+	}
+	top := strings.TrimSpace(mustEval(t, vm, "max [ycor] of bars"))
+	if _, err := vm.ExecuteLine("set look-ahead 2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("refresh-roll"); err != nil {
+		t.Fatalf("short look-ahead: %v (top was %s)", err, top)
+	}
+	// MIDI 2 is D, a white key. MIDI 1 is C#, black on the upper rows.
+	// The bottom row of every key stays white, including MIDI 127.
+	white := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch -19 3"))
+	black := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch -20 3"))
+	if black != "0" || white == "0" {
+		t.Fatalf("keyboard colors D %s C# %s", white, black)
+	}
+	high := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch 106 0"))
+	if high == "0" {
+		t.Fatalf("MIDI 127 key pcolor %s", high)
+	}
+}
+
 func TestMidiLoadRefusesUnsafeSources(t *testing.T) {
 	t.Setenv("GONETLOGO_MIDI_BASE", "")
 	t.Setenv("VITE_MIDI_BASE", "")
