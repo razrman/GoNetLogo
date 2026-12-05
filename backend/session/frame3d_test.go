@@ -102,6 +102,57 @@ func TestWorldFramePerspective(t *testing.T) {
 	}
 }
 
+// TestFrameUsesRGB checks that a turtle, its pen trail, and a link publish
+// an exact RGB list. A turtle that still has a palette number is unchanged.
+func TestFrameUsesRGB(t *testing.T) {
+	w := nl.NewWorld3D(-4, 4, -4, 4, -4, 4)
+	rgb := w.CreateTurtle3("", 0, 0, 1, 0, 0)
+	rgb.HasRGB = true
+	rgb.RGB = color.RGBA{R: 10, G: 20, B: 30, A: 255}
+	rgb.Color = 15
+	rgb.PenDown = true
+	rgb.PenSize = 2
+	if err := w.MoveTo3(rgb, 1, 0, 2); err != nil {
+		t.Fatal(err)
+	}
+	plain := w.CreateTurtle3("", -1, 0, 0, 0, 0)
+	plain.Color = 15
+	if _, _, err := w.CreateLink(rgb, plain, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	link := w.Links().Alive()[0].(*nl.Link)
+	link.HasRGB = true
+	link.RGB = color.RGBA{R: 7, G: 8, B: 9, A: 255}
+	link.Color = 55
+
+	f := worldLocked(w)
+	var gotRGB, gotPlain bool
+	for _, tu := range f.Turtles {
+		if tu.X == 1 && tu.Z == 2 {
+			gotRGB = true
+			if tu.R != 10 || tu.G != 20 || tu.B != 30 {
+				t.Fatalf("rgb turtle %+v", tu)
+			}
+		}
+		if tu.X == -1 {
+			gotPlain = true
+			want := nl.ColorRGBA(15)
+			if tu.R != int(want.R) || tu.G != int(want.G) || tu.B != int(want.B) {
+				t.Fatalf("palette turtle %+v, want %v", tu, want)
+			}
+		}
+	}
+	if !gotRGB || !gotPlain {
+		t.Fatalf("turtles %+v", f.Turtles)
+	}
+	if len(f.Drawing) != 1 || f.Drawing[0].R != 10 || f.Drawing[0].G != 20 || f.Drawing[0].B != 30 || f.Drawing[0].Z != 1 || f.Drawing[0].Z2 != 2 {
+		t.Fatalf("trail %+v", f.Drawing)
+	}
+	if len(f.Links) != 1 || f.Links[0].R != 7 || f.Links[0].G != 8 || f.Links[0].B != 9 {
+		t.Fatalf("link %+v", f.Links)
+	}
+}
+
 func deref(p *float64) float64 {
 	if p == nil {
 		return math.NaN()

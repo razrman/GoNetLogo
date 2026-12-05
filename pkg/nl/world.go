@@ -1254,7 +1254,7 @@ func (w *World) moveToMarked(t *Turtle, x, y, z float64, visited map[*Turtle]boo
 	dz := nz - oldZ
 
 	if t.PenDown || t.PenErase {
-		w.drawLine(oldX, oldY, oldZ, nx, ny, nz, t.Color, t.PenSize, t.PenErase)
+		w.drawLine(oldX, oldY, oldZ, nx, ny, nz, t.Color, t.RGB, t.HasRGB, t.PenSize, t.PenErase)
 	}
 	// Like NetLogo, a turtle changes its patch's turtle list only when it
 	// crosses into another patch, so turtles-here keeps arrival order.
@@ -1983,8 +1983,13 @@ type Mark struct {
 	Heading, Size float64
 	// Pitch and roll orient a 3D stamp. Both stay 0 for a pen stroke.
 	Pitch, Roll float64
-	Color       float64
-	Shape       string
+	// Color is the NetLogo color number. When HasRGB is set, RGB is the
+	// exact color the agent was using and Color is only the nearest
+	// palette shade.
+	Color  float64
+	RGB    color.RGBA
+	HasRGB bool
+	Shape  string
 }
 
 // Stamp records the turtle's shape, color, size, and heading on the
@@ -2010,6 +2015,8 @@ func (w *World) Stamp(t *Turtle, erase bool) {
 		Roll:    t.Roll,
 		Size:    t.Size,
 		Color:   t.Color,
+		RGB:     t.RGB,
+		HasRGB:  t.HasRGB,
 		Shape:   shape,
 	})
 }
@@ -2026,7 +2033,7 @@ func (w *World) ClearDrawing() {
 	w.ink = nil
 }
 
-func (w *World) drawLine(x1, y1, z1, x2, y2, z2, col, size float64, erase bool) {
+func (w *World) drawLine(x1, y1, z1, x2, y2, z2, col float64, rgb color.RGBA, hasRGB bool, size float64, erase bool) {
 	if size <= 0 {
 		size = 1
 	}
@@ -2034,17 +2041,32 @@ func (w *World) drawLine(x1, y1, z1, x2, y2, z2, col, size float64, erase bool) 
 		return
 	}
 	w.drawing.add(Mark{
-		Pen:   true,
-		Erase: erase,
-		X:     x1,
-		Y:     y1,
-		Z:     z1,
-		X2:    x2,
-		Y2:    y2,
-		Z2:    z2,
-		Size:  size,
-		Color: col,
+		Pen:    true,
+		Erase:  erase,
+		X:      x1,
+		Y:      y1,
+		Z:      z1,
+		X2:     x2,
+		Y2:     y2,
+		Z2:     z2,
+		Size:   size,
+		Color:  col,
+		RGB:    rgb,
+		HasRGB: hasRGB,
 	})
+}
+
+// InkColor is the color a pen stroke or stamp should be drawn with.
+// An RGB list is kept exactly. A color number uses the NetLogo palette.
+func (m Mark) InkColor() color.RGBA {
+	if m.HasRGB {
+		c := m.RGB
+		if c.A == 0 {
+			c.A = 255
+		}
+		return c
+	}
+	return ColorRGBA(m.Color)
 }
 
 // DrawingAt reports the ink on a patch after replaying the drawing layer.
@@ -2066,7 +2088,7 @@ func (w *World) DrawingAt(px, py int) (colorRGBA, bool) {
 				hit = false
 				continue
 			}
-			c := ColorRGBA(m.Color)
+			c := m.InkColor()
 			cur = colorRGBA{c.R, c.G, c.B, 255}
 			hit = true
 			continue
@@ -2079,7 +2101,7 @@ func (w *World) DrawingAt(px, py int) (colorRGBA, bool) {
 			hit = false
 			continue
 		}
-		c := ColorRGBA(m.Color)
+		c := m.InkColor()
 		cur = colorRGBA{c.R, c.G, c.B, 255}
 		hit = true
 	}
