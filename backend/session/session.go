@@ -2760,6 +2760,13 @@ func (s *Session) widgetsLocked() []model.Widget {
 			item.Current = &cur
 		case "input":
 			text := w.Text
+			// A procedure can set a number input's global, the same way it
+			// can move a slider. Show that number in the box.
+			if numberInput(w.InputType) && s.vm != nil && s.vm.World != nil && w.Variable != "" {
+				if g, ok := s.vm.World.Global(w.Variable); ok && g.K == nl.KindNum {
+					text = strconv.FormatFloat(g.N, 'f', -1, 64)
+				}
+			}
 			if text == "" && numberInput(w.InputType) {
 				text = strconv.FormatFloat(w.Value, 'f', -1, 64)
 			}
@@ -2941,7 +2948,7 @@ func worldLocked(w *nl.World) model.World {
 			if !ok {
 				continue
 			}
-			r, g, b := colorOf(false, color.RGBA{}, t.Color)
+			r, g, b := colorOf(t.HasRGB, t.RGB, t.Color)
 			shape := t.Shape
 			if shape == "" {
 				shape = "default"
@@ -2963,7 +2970,7 @@ func worldLocked(w *nl.World) model.World {
 			if !ok || l.End1 == nil || l.End2 == nil || l.End1.IsDead() || l.End2.IsDead() {
 				continue
 			}
-			r, g, b := colorOf(false, color.RGBA{}, l.Color)
+			r, g, b := colorOf(l.HasRGB, l.RGB, l.Color)
 			out.Links = append(out.Links, model.Link{
 				X1: l.End1.X, Y1: l.End1.Y, Z1: l.End1.Z,
 				X2: l.End2.X, Y2: l.End2.Y, Z2: l.End2.Z,
@@ -3052,7 +3059,7 @@ func drawingMarks(w *nl.World) []model.DrawingMark {
 	marks := w.Marks()
 	out := make([]model.DrawingMark, 0, len(marks))
 	for _, m := range marks {
-		c := nl.ColorRGBA(m.Color)
+		c := m.InkColor()
 		out = append(out, model.DrawingMark{
 			Pen: m.Pen, Erase: m.Erase,
 			X: m.X, Y: m.Y, Z: m.Z, X2: m.X2, Y2: m.Y2, Z2: m.Z2,

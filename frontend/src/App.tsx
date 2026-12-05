@@ -2240,6 +2240,14 @@ function WidgetView({
 }) {
   const [slider, setSlider] = useState<number | null>(null)
   const [text, setText] = useState<string | null>(null)
+  // A procedure can move a slider or rewrite a number input. Drop the
+  // local value when the server sends a new one so the control follows.
+  useEffect(() => {
+    setSlider(null)
+  }, [widget.value])
+  useEffect(() => {
+    setText(null)
+  }, [widget.text])
   const tip = widget.description ? { title: widget.description } : {}
 
   if (widget.kind === 'button') {

@@ -681,3 +681,21 @@ layout-spring turtles links 1 1 0
 		t.Fatalf("2D layout-sphere: %v", err)
 	}
 }
+
+// An RGB list on a turtle is stored exactly, and a 3D pen stroke keeps
+// that color instead of the nearest palette shade.
+func TestPenTrailKeepsRGB(t *testing.T) {
+	vm := newTestVM3D(t, "", -4, 4, 1)
+	mustRun(t, vm, `crt 1 [ set color [10 20 30] set pen-size 2 pen-down set pitch 90 fd 1 ]`)
+	if got := mustEval(t, vm, "[color] of turtle 0"); got != "[10 20 30]" {
+		t.Fatalf("color %s", got)
+	}
+	marks := vm.World.Marks()
+	if len(marks) != 1 || !marks[0].Pen || !marks[0].HasRGB || marks[0].RGB.R != 10 || marks[0].RGB.G != 20 || marks[0].RGB.B != 30 {
+		t.Fatalf("pen rgb %+v", marks)
+	}
+	ink := marks[0].InkColor()
+	if ink.R != 10 || ink.G != 20 || ink.B != 30 {
+		t.Fatalf("ink %v", ink)
+	}
+}

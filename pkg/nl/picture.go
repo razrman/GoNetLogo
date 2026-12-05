@@ -50,6 +50,7 @@ type snapMark struct {
 	pen, erase           bool
 	x, y, x2, y2         float64
 	heading, size, color float64
+	ink                  color.RGBA
 	shape                string
 }
 
@@ -128,7 +129,7 @@ func (w *World) captureView() *ViewSnap {
 			s.marks[i] = snapMark{
 				pen: m.Pen, erase: m.Erase,
 				x: m.X, y: m.Y, x2: m.X2, y2: m.Y2,
-				heading: m.Heading, size: m.Size, color: m.Color, shape: m.Shape,
+				heading: m.Heading, size: m.Size, color: m.Color, ink: m.InkColor(), shape: m.Shape,
 			}
 		}
 	}
@@ -233,7 +234,7 @@ func (s *ViewSnap) paintDrawing(patchPx int) *image.RGBA {
 	for _, m := range s.marks {
 		if m.pen {
 			p.erase = m.erase
-			p.c = ColorRGBA(m.color)
+			p.c = m.ink
 			x1, y1 := worldToPx(s.minPx, s.maxPy, m.x, m.y, patchPx)
 			x2, y2 := worldToPx(s.minPx, s.maxPy, m.x2, m.y2, patchPx)
 			width := m.size * float64(patchPx) * 0.55
@@ -244,7 +245,7 @@ func (s *ViewSnap) paintDrawing(patchPx int) *image.RGBA {
 			continue
 		}
 		p.erase = m.erase
-		p.c = ColorRGBA(m.color)
+		p.c = m.ink
 		cx, cy := worldToPx(s.minPx, s.maxPy, m.x, m.y, patchPx)
 		drawTurtleShape(p, cx, cy, m.size, m.heading, m.shape, s.shapes, patchPx)
 	}
