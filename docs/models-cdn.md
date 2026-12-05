@@ -34,7 +34,7 @@ scripts/reindex-bucket.sh --apply-repo
 scripts/reindex-bucket.sh --no-upload
 ```
 
-This downloads `assets/models/` (not the `sha256/` keys), hashes every file, rewrites `assets/models/manifest.json`, and uploads any missing `sha256/` object plus the manifest. It then rebuilds each `assets/midi/<slug>/manifest.json` from the `.mid` keys in that folder, and rebuilds `assets/midi/manifest.json` from the folder names.
+This downloads `assets/models/` (not the `sha256/` keys), hashes every file, rewrites `assets/models/manifest.json`, lists `assets/models/sha256/` once, and uploads any missing `sha256/` object plus the manifest. It then rebuilds each `assets/midi/<slug>/manifest.json` from the `.mid` keys in that folder, and rebuilds `assets/midi/manifest.json` from the folder names.
 
 Labels already in the group manifest are kept. A folder that is new in the bucket is appended, in sorted order, with the label set to the slug. A folder that is gone is dropped. The six built-in labels live in the committed `assets/midi/manifest.json`, so a reindex does not rename "fox trot" or "Joplin" unless that file is edited.
 
@@ -95,7 +95,7 @@ The role needs, on bucket `sapienexmachina-landing-457504029722`:
 | `s3:GetObject`, `s3:PutObject` | `arn:aws:s3:::sapienexmachina-landing-457504029722/assets/models/*` |
 | `s3:GetObject`, `s3:PutObject` | `arn:aws:s3:::sapienexmachina-landing-457504029722/assets/midi/*` |
 
-Reindex lists those prefixes, reads the objects, and puts the manifests and any missing `sha256/` object. It does not delete bucket objects. `s3api head-object` is authorized as `s3:GetObject`.
+Reindex lists those prefixes, reads the objects, and puts the manifests and any missing `sha256/` object. It does not delete bucket objects. The sha256 backfill is one `ListBucket` of `assets/models/sha256/` and a `PutObject` for each hash that is not already there.
 
 Object layout:
 
