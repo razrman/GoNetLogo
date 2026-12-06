@@ -147,7 +147,7 @@ The script uses the AWS CLI. `AWS_PROFILE` defaults to `gonetlogo`. `HOURS` defa
 
 Model files and the Pianoroll and PianorollV2 folder menu can be updated in the landing bucket without building an image. The production server reads `https://app.sapienexmachina.si/assets/models/manifest.json` and falls back to the copies in the image when that fetch fails. Local dev stays on disk unless `GONETLOGO_MODELS_CDN` is set. `GONETLOGO_MODELS_CDN=off` turns the fetch off even in production. `cmd/modelcheck` always reads local files.
 
-Upload content to the bucket (`assets/models/...`, `assets/midi/<group>/...`), then run Reindex models from `main`. That workflow rebuilds the manifests in the bucket. There is no repo change, no pull request, and no deploy. S3 is the source of truth for GoNetLogo models, MIDI, and manifests. Git carries the stock library in `models/library/` plus the copies the image uses when a CDN fetch fails. The details are in [docs/models-cdn.md](docs/models-cdn.md).
+Upload content to the bucket (`assets/models/...`, `assets/midi/<group>/...`), then run Reindex models from `main`. That workflow rebuilds the manifests in the bucket. There is no repo change, no pull request, and no deploy. S3 is the source of truth for GoNetLogo models, MIDI, and manifests. `assets/midi/` in git is a mirror of the bucket's MIDI library; refresh it with `AWS_PROFILE=gonetlogo aws s3 sync s3://sapienexmachina-landing-457504029722/assets/midi/ assets/midi/` and commit the result. The Docker image does not include those `.mid` files. Git also carries the stock library in `models/library/` plus the copies the image uses when a CDN fetch fails. The details are in [docs/models-cdn.md](docs/models-cdn.md).
 
 ## macOS (Apple Silicon)
 

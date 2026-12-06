@@ -122,7 +122,17 @@ export class SoundPlayer {
     return this.transport.when(ev.at, delaySeconds, this.now())
   }
 
+  // over reports a note that finished while its frame was in flight. A
+  // reconnect or a stall delivers such notes late, and playing them now
+  // would be a burst of sound for music that has already passed.
+  private over(ev: SoundEvent, delaySeconds: number): boolean {
+    if (ev.duration <= 0) return false
+    const start = this.transport.intended(ev.at, delaySeconds, this.now())
+    return start + ev.duration < this.now() - 0.02
+  }
+
   private playNote(ev: SoundEvent, delaySeconds: number): void {
+    if (this.over(ev, delaySeconds)) return
     const when = this.when(ev, delaySeconds)
     const until = when + Math.max(0, ev.duration)
     this.cutOverlapping(ev.instrument, ev.note, when, until)
@@ -140,6 +150,7 @@ export class SoundPlayer {
   }
 
   private playDrum(ev: SoundEvent, delaySeconds: number): void {
+    if (this.transport.intended(ev.at, delaySeconds, this.now()) < this.now() - LATE_DRUM) return
     const when = this.when(ev, delaySeconds)
     const stop = this.out.playDrum(ev.drum, ev.velocity, when, ev.gain ?? 1)
     this.drums.push(stop)
@@ -208,27 +219,40 @@ export class SoundPlayer {
   }
 }
 
+// MAX_EXCESS_LEAD is how far past its own delay a note may land on the
+// audio clock before the clock map is judged wrong and re-anchored.
+const MAX_EXCESS_LEAD = 1.5
+
+// LATE_DRUM is how late a drum hit may arrive and still be played. A hit
+// that is later than this is a late echo, not music.
+const LATE_DRUM = 0.25
+
 class Transport {
   private offset: number | null = null
 
-  // when maps an event emitted at server time `at`, plus its delay, onto
-  // the audio clock. The first event anchors the two clocks. A note that
-  // arrives a little late starts now; a large gap rebases the map so the
-  // rest of the batch keeps its spacing instead of playing in the past.
-  when(at: number | undefined, delay: number, audioNow: number): number {
+  // intended is where an event emitted at server time `at`, plus its delay,
+  // belongs on the audio clock. The first event anchors the two clocks.
+  // A late frame does not move the anchor: a stall or a reconnect used to
+  // push every later note back by the length of the stall, and each stall
+  // added to the last, so the sound ran further and further behind the
+  // roll. The anchor moves only when notes would land far beyond their own
+  // delay, which means the map is stale (a new clock, or a paused audio
+  // clock), and then the event is placed one delay from now.
+  intended(at: number | undefined, delay: number, audioNow: number): number {
     const wait = Math.max(0, delay)
     if (at == null || !Number.isFinite(at)) return audioNow + wait
     if (this.offset == null) this.offset = audioNow - at
     let start = at + wait + this.offset
-    if (start < audioNow) {
-      if (audioNow - start > 0.25) {
-        this.offset = audioNow - at
-        start = audioNow + wait
-      } else {
-        start = audioNow
-      }
+    if (start - audioNow - wait > MAX_EXCESS_LEAD) {
+      this.offset = audioNow - at
+      start = audioNow + wait
     }
     return start
+  }
+
+  // when is intended, but never in the past.
+  when(at: number | undefined, delay: number, audioNow: number): number {
+    return Math.max(audioNow, this.intended(at, delay, audioNow))
   }
 }
 

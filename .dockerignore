@@ -22,3 +22,7 @@ internal/gui
 *.test
 *.out
 docs
+
+# MIDI library is a git mirror of the landing bucket. The server
+# fetches it from the CDN, so these ~7 MB stay out of the image.
+assets/midi
