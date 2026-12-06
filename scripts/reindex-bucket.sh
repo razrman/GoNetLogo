@@ -15,6 +15,11 @@
 # models/library is never written. An empty gnl prefix leaves the
 # repo's models/gnl alone instead of deleting it.
 #
+# This script does not add, remove, or upload .mid files. assets/midi/
+# in git is a mirror of the bucket; refresh it separately with
+#   AWS_PROFILE=gonetlogo aws s3 sync s3://$bucket/assets/midi/ assets/midi/
+# and commit the result. The Reindex models workflow does not change git.
+#
 # AWS_PROFILE is optional. MODELS_BUCKET defaults to
 # sapienexmachina-landing-457504029722.
 set -euo pipefail

@@ -47,10 +47,11 @@ SOFTWARE.
 ## Pianoroll MIDI library
 
 The Pianoroll and PianorollV2 models play MIDI files hosted on the landing CDN at
-<https://app.sapienexmachina.si/assets/midi/>. The bytes are not in this
-repository. Each group folder (`foxtrot`, `jazz`, `ragtime`, `blues`,
-`joplin`, `unclassified`) has a `manifest.json` that names its files.
-Copies of those manifests are kept under `assets/midi/<group>/`.
+<https://app.sapienexmachina.si/assets/midi/>. S3 is the source of truth. A
+mirror of that prefix lives in this repository under `assets/midi/`, including
+the `.mid` files and each group's `manifest.json`. The groups are `foxtrot`,
+`jazz`, `ragtime`, `blues`, `joplin`, `unclassified`, and `classical`. Refresh
+the copy with `AWS_PROFILE=gonetlogo aws s3 sync s3://sapienexmachina-landing-457504029722/assets/midi/ assets/midi/`.
 
 The library is public domain. The player-piano rolls were published in
 1930 or earlier and come from pianorollmusic.org. The typeset scores
