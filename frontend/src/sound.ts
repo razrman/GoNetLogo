@@ -49,18 +49,23 @@ export interface SoundOutput {
   setReverb?(on: boolean, level: number): void
 }
 
-type LiveVoice = {
+type Slot = {
   stop: StopFn
+  when: number
+  until: number
   channel: number
+  instrument: number
+  note: number
 }
 
-// Twelve sounding notes per program. A thirteenth steals the oldest with a
-// short fade so a long bell tail cannot pile up without bound.
+// Twelve notes of one program may sound at once. A further one steals the
+// oldest that has already started. Notes that are only scheduled ahead are
+// left alone, or the lookahead would silence the notes about to play.
 export const VOICES_PER_PROGRAM = 12
 
 export class SoundPlayer {
-  private active = new Map<string, StopFn>()
-  private live: LiveVoice[] = []
+  private slots: Slot[] = []
+  private drums: StopFn[] = []
   private out: SoundOutput
   private now: () => number
   private transport = new Transport()
@@ -78,44 +83,38 @@ export class SoundPlayer {
   // silence stops every held note and every note that is scheduled but
   // has not started. The reverb bus stays up.
   silence(): void {
-    for (const stop of this.active.values()) stop()
-    this.active.clear()
-    for (const voice of this.live) voice.stop()
-    this.live = []
+    for (const slot of this.slots.slice()) slot.stop()
+    this.slots = []
+    for (const stop of this.drums.splice(0)) stop()
   }
 
-  private key(instrument: number, note: number): string {
-    return instrument + ':' + note
-  }
-
-  private track(stop: StopFn, instrument: number, note: number, channel: number): void {
-    const key = this.key(instrument, note)
-    this.active.set(key, stop)
-    this.live.push({ stop, channel })
+  private keep(raw: StopFn, when: number, until: number, channel: number, instrument: number, note: number): void {
+    let gone = false
     const wrapped: StopFn = Object.assign(() => {
-      if (this.active.get(key) === wrapped) this.active.delete(key)
-      this.live = this.live.filter((voice) => voice.stop !== wrapped)
-      stop()
-    }, { control: stop.control, fade: stop.fade })
-    this.active.set(key, wrapped)
-    this.live[this.live.length - 1].stop = wrapped
+      if (gone) return
+      gone = true
+      this.slots = this.slots.filter((slot) => slot.stop !== wrapped)
+      raw()
+    }, { control: raw.control, fade: raw.fade })
+    this.slots.push({ stop: wrapped, when, until, channel, instrument, note })
   }
 
-  private stopKey(instrument: number, note: number): void {
-    const key = this.key(instrument, note)
-    const stop = this.active.get(key)
-    if (!stop) return
-    this.active.delete(key)
-    stop()
+  // cutOverlapping stops an earlier voice of this pitch only when the new
+  // note would sound at the same time. A later note that is merely inside
+  // the lookahead must not cancel one that has not started yet.
+  private cutOverlapping(instrument: number, note: number, when: number, until: number): void {
+    const hit = this.slots.filter((slot) => slot.instrument === instrument && slot.note === note && when < slot.until && slot.when < until)
+    for (const slot of hit) slot.stop()
+  }
+
+  private stopPitch(instrument: number, note: number): void {
+    const hit = this.slots.filter((slot) => slot.instrument === instrument && slot.note === note)
+    for (const slot of hit) slot.stop()
   }
 
   private stopInstrument(instrument: number): void {
-    const prefix = instrument + ':'
-    for (const [key, stop] of this.active) {
-      if (!key.startsWith(prefix)) continue
-      this.active.delete(key)
-      stop()
-    }
+    const hit = this.slots.filter((slot) => slot.instrument === instrument)
+    for (const slot of hit) slot.stop()
   }
 
   private when(ev: SoundEvent, delaySeconds: number): number {
@@ -125,7 +124,7 @@ export class SoundPlayer {
   private playNote(ev: SoundEvent, delaySeconds: number): void {
     const when = this.when(ev, delaySeconds)
     const until = when + Math.max(0, ev.duration)
-    this.stopKey(ev.instrument, ev.note)
+    this.cutOverlapping(ev.instrument, ev.note, when, until)
     const sched: NoteSched = {
       when,
       until,
@@ -136,13 +135,13 @@ export class SoundPlayer {
       clock: this.now,
     }
     const stop = this.out.startNote(ev.instrument, ev.note, ev.velocity, sched)
-    this.track(stop, ev.instrument, ev.note, ev.channel ?? 0)
+    this.keep(stop, when, until, ev.channel ?? 0, ev.instrument, ev.note)
   }
 
   private playDrum(ev: SoundEvent, delaySeconds: number): void {
     const when = this.when(ev, delaySeconds)
     const stop = this.out.playDrum(ev.drum, ev.velocity, when, ev.gain ?? 1)
-    this.live.push({ stop, channel: ev.channel ?? 0 })
+    this.drums.push(stop)
   }
 
   private one(ev: SoundEvent): void {
@@ -153,9 +152,12 @@ export class SoundPlayer {
         this.playNote(ev, ev.delay ?? 0)
         return
       case 'start-note': {
-        this.stopKey(ev.instrument, ev.note)
+        const when = this.when(ev, 0)
+        const until = when + 3600
+        this.cutOverlapping(ev.instrument, ev.note, when, until)
         const sched: NoteSched = {
-          when: this.when(ev, 0),
+          when,
+          until,
           detune: ev.detune ?? 0,
           mod: ev.mod ?? 0,
           gain: ev.gain ?? 1,
@@ -163,11 +165,11 @@ export class SoundPlayer {
           clock: this.now,
         }
         const stop = this.out.startNote(ev.instrument, ev.note, ev.velocity, sched)
-        this.track(stop, ev.instrument, ev.note, ev.channel ?? 0)
+        this.keep(stop, when, until, ev.channel ?? 0, ev.instrument, ev.note)
         return
       }
       case 'stop-note':
-        this.stopKey(ev.instrument, ev.note)
+        this.stopPitch(ev.instrument, ev.note)
         return
       case 'stop-instrument':
         this.stopInstrument(ev.instrument)
@@ -187,9 +189,9 @@ export class SoundPlayer {
         const when = this.when(ev, ev.delay ?? 0)
         const cc = ev.instrument
         const value = ev.detune ?? 0
-        for (const voice of this.live) {
-          if (voice.channel !== (ev.channel ?? 0)) continue
-          voice.stop.control?.(cc, value, when)
+        for (const slot of this.slots) {
+          if (slot.channel !== (ev.channel ?? 0)) continue
+          slot.stop.control?.(cc, value, when)
         }
         return
       }
@@ -549,7 +551,7 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
   return stop
 }
 
-type Pooled = { program: number; when: number; handle: StopFn }
+type Pooled = { program: number; when: number; until: number; handle: StopFn }
 
 export function outputForContext(ctx: AudioContext): SoundOutput {
   return webAudioOutput(ctx)
@@ -557,16 +559,20 @@ export function outputForContext(ctx: AudioContext): SoundOutput {
 
 function webAudioOutput(ctx: AudioContext | null): SoundOutput {
   const pool: Pooled[] = []
-  const admit = (program: number, when: number, handle: StopFn) => {
-    const mine = pool.filter((voice) => voice.program === program)
-    if (mine.length >= VOICES_PER_PROGRAM) {
-      mine.sort((a, b) => a.when - b.when)
-      const oldest = mine[0]
+  const admit = (program: number, when: number, until: number, handle: StopFn) => {
+    const now = ctx ? ctx.currentTime : when
+    for (let i = pool.length - 1; i >= 0; i--) {
+      if (pool[i].until <= now) pool.splice(i, 1)
+    }
+    const sounding = pool.filter((voice) => voice.program === program && voice.when <= now)
+    if (sounding.length >= VOICES_PER_PROGRAM) {
+      sounding.sort((a, b) => a.when - b.when)
+      const oldest = sounding[0]
       const at = pool.indexOf(oldest)
       if (at >= 0) pool.splice(at, 1)
       oldest.handle.fade?.(0.04)
     }
-    pool.push({ program, when, handle })
+    pool.push({ program, when, until, handle })
     const inner = handle
     const wrapped: StopFn = Object.assign(() => {
       const at = pool.findIndex((voice) => voice.handle === wrapped)
@@ -647,7 +653,7 @@ function webAudioOutput(ctx: AudioContext | null): SoundOutput {
   return {
     startNote(instrument, note, velocity, sched) {
       const handle = sampleOut.startNote(instrument, note, velocity, sched)
-      return admit(instrument, sched?.when ?? ctx.currentTime, handle as StopFn)
+      return admit(instrument, sched?.when ?? ctx.currentTime, sched?.until ?? Number.POSITIVE_INFINITY, handle as StopFn)
     },
     playDrum(drum, velocity, when, gain) {
       return sampleOut.playDrum(drum, velocity, when, gain) ?? (() => {})

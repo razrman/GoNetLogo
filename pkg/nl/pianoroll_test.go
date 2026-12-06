@@ -3,6 +3,8 @@ package nl
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -392,6 +394,86 @@ func TestPianorollSchedulesAheadWithoutDoubling(t *testing.T) {
 	for _, ev := range vm.SoundsSince(seq) {
 		if ev.Kind == "play-note-expressive" && (ev.Note == 60 || ev.Note == 64) {
 			t.Fatalf("note emitted twice: %+v", ev)
+		}
+	}
+}
+
+func TestPianorollV2RepeatedPitchStaysContinuous(t *testing.T) {
+	// Sixteen middle C eighth notes, 0.25s apart, each 0.2s long. A 0.75s
+	// lookahead used to schedule the later C and cancel the earlier one
+	// before it sounded, so the roll went silent between bursts.
+	var evs []midiEv
+	for i := 0; i < 16; i++ {
+		on := 48
+		if i == 0 {
+			on = 0
+		}
+		evs = append(evs,
+			midiEv{on, []byte{0x90, 60, 100}},
+			midiEv{192, []byte{0x80, 60, 0}},
+		)
+	}
+	evs = append(evs, midiEv{0, []byte{0xFF, 0x2F, 0x00}})
+	body := midiFile(0, 480, midiTrack(evs...))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/midi/foxtrot/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["repeat.mid"]}`))
+		case "/assets/midi/foxtrot/repeat.mid":
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+	model := loadModel(t, "gnl/PianorollV2.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatalf("setup: %v\n%s", err, vm.Output())
+	}
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/repeat.mid")); err != nil {
+		t.Fatalf("load: %v\n%s", err, vm.Output())
+	}
+	type hit struct{ start, dur float64 }
+	var hits []hit
+	seq := vm.SoundSeq()
+	for song := 0.0; song <= 4.2; song += 0.05 {
+		if _, err := vm.ExecuteLine(fmt.Sprintf("set song-time %.4f", song)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := vm.Call("play-due"); err != nil {
+			t.Fatalf("play-due at %v: %v\n%s", song, err, vm.Output())
+		}
+		for _, ev := range vm.SoundsSince(seq) {
+			if ev.Kind != "play-note-expressive" || ev.Note != 60 {
+				continue
+			}
+			if ev.Duration > 0.25 {
+				t.Fatalf("duration %.3f includes the wait (song %.2f delay %.3f)", ev.Duration, song, ev.Delay)
+			}
+			hits = append(hits, hit{start: song + ev.Delay, dur: ev.Duration})
+		}
+		seq = vm.SoundSeq()
+	}
+	if len(hits) != 16 {
+		t.Fatalf("got %d notes, want 16: %+v", len(hits), hits)
+	}
+	for i, hit := range hits {
+		want := float64(i) * 0.25
+		if math.Abs(hit.start-want) > 0.02 {
+			t.Fatalf("note %d starts at %.3f, want %.2f", i, hit.start, want)
+		}
+		if i > 0 {
+			gap := hit.start - hits[i-1].start
+			if gap > 0.3 || gap < 0.2 {
+				t.Fatalf("gap %.3f between notes %d and %d", gap, i-1, i)
+			}
 		}
 	}
 }

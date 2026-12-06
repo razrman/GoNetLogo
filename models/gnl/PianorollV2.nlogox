@@ -552,7 +552,12 @@ to play-one [i]
   let dur item 1 n
   let vel scaled-velocity item 3 n
   let channel item 5 n
-  let remain dur - (song-time - start)
+  ;; A note still in the future keeps its real length. Subtracting a
+  ;; negative elapsed time used to add the wait onto the duration, so the
+  ;; next same pitch in the lookahead cancelled it before it sounded.
+  let elapsed song-time - start
+  let remain dur
+  if elapsed > 0 [ set remain dur - elapsed ]
   if remain <= 0.01 or vel <= 0 [ stop ]
   let delay (start - song-time) / tempo
   if delay < 0 [ set delay 0 ]

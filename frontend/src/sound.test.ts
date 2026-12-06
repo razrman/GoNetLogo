@@ -74,7 +74,7 @@ test('start-note holds until stop-note, and stop-music stops every note', () => 
     note('start-note', { instrument: 40, note: 62, velocity: 80 }),
     note('start-note', { instrument: 56, note: 64, velocity: 40 }),
   ])
-  assert.deepEqual(log, ['start 40 62 80 10 undefined', 'start 56 64 40 10 undefined'])
+  assert.deepEqual(log, ['start 40 62 80 10 3610', 'start 56 64 40 10 3610'])
   player.handle([note('stop-music')])
   assert.deepEqual(log.slice(2).sort(), ['stop 40 62', 'stop 56 64'])
 })
@@ -89,13 +89,45 @@ test('play-drum and play-drum-later use the drum, the velocity, and the delay', 
   assert.deepEqual(log, ['drum 38 100 10', 'drum 36 80 10.25'])
 })
 
+test('a repeated pitch inside the lookahead is not cancelled before it starts', () => {
+  const { player, log } = harness()
+  player.handle([
+    note('play-note-expressive', { delay: 0, duration: 0.2, note: 60 }),
+    note('play-note-expressive', { delay: 0.4, duration: 0.2, note: 60 }),
+    note('play-note-expressive', { delay: 0.8, duration: 0.2, note: 60 }),
+  ])
+  assert.equal(log.filter((line) => line.startsWith('stop')).length, 0)
+  assert.equal(log.filter((line) => line.startsWith('start')).length, 3)
+})
+
+test('an overlapping repeat of the same pitch still cuts the earlier note', () => {
+  const { player, log } = harness()
+  player.handle([
+    note('play-note-expressive', { delay: 0, duration: 0.5, note: 60 }),
+    note('play-note-expressive', { delay: 0.2, duration: 0.2, note: 60 }),
+  ])
+  assert.equal(log.filter((line) => line.startsWith('stop')).length, 1)
+  assert.equal(log.filter((line) => line.startsWith('start')).length, 2)
+})
+
+test('future notes beyond the voice cap are not stolen before they start', () => {
+  const fake = fakeAudio()
+  fake.ctx.currentTime = 0
+  const out = outputForContext(fake.ctx)
+  for (let i = 0; i < 16; i++) {
+    out.startNote(0, 60 + (i % 12), 80, { when: 1 + i * 0.03, until: 1.2 + i * 0.03, gain: 1 })
+  }
+  assert.equal(fake.calls.filter((line) => line.startsWith('source start')).length, 16)
+  assert.equal(fake.calls.filter((line) => line.includes('disconnect')).length, 0)
+})
+
 test('play-note-later keeps the delay, and stop-instrument ends that instrument only', () => {
   const { player, log } = harness()
   player.handle([
     note('start-note', { instrument: 40, note: 62, velocity: 80 }),
     note('play-note-later', { delay: 1, duration: 0.5 }),
   ])
-  assert.deepEqual(log, ['start 40 62 80 10 undefined', 'start 56 60 64 11 11.5'])
+  assert.deepEqual(log, ['start 40 62 80 10 3610', 'start 56 60 64 11 11.5'])
   player.handle([note('stop-instrument', { instrument: 40 })])
   assert.ok(log.includes('stop 40 62'))
   assert.equal(log.includes('stop 56 60'), false)
