@@ -164,6 +164,52 @@ test('emit times keep later notes spaced from the first batch', () => {
   assert.ok(Math.abs(whenOf(log[2]) - 10.6) < 1e-9)
 })
 
+test('a stalled frame does not push later notes behind the clock for good', () => {
+  const { player, log, setNow } = harness()
+  const whenOf = (line: string) => Number(line.split(' ')[4])
+  player.handle([note('play-note-expressive', { at: 50, delay: 0.75, duration: 0.5 })])
+  assert.ok(Math.abs(whenOf(log[0]) - 10.75) < 1e-9)
+  // The frame at server time 51 arrives 2s late, then the stream is steady.
+  setNow(13)
+  player.handle([note('play-note-expressive', { at: 51, delay: 0.75, duration: 5, note: 62 })])
+  setNow(14)
+  player.handle([note('play-note-expressive', { at: 54, delay: 0.75, duration: 0.5, note: 64 })])
+  const starts = log.filter((line) => line.startsWith('start'))
+  // A note due while the frame was in flight still sounds, now.
+  assert.equal(whenOf(starts[1]), 13)
+  // Later notes stay on the original map: server 54 is audio 14 plus 0.75.
+  assert.ok(Math.abs(whenOf(starts[2]) - 14.75) < 1e-9, starts[2])
+})
+
+test('notes and drums that ended while a reconnect was pending are not replayed', () => {
+  const { player, log, setNow } = harness()
+  player.handle([note('play-note-expressive', { at: 10, delay: 0.5, duration: 0.5 })])
+  setNow(35)
+  // Reconnect: the whole ring arrives again with its old emit times.
+  player.handle([
+    note('play-note-expressive', { at: 10, delay: 0.5, duration: 0.5 }),
+    note('play-drum-later', { at: 20, delay: 0.5, drum: 38, velocity: 90 }),
+    note('play-note-expressive', { at: 34, delay: 0.5, duration: 4, note: 67 }),
+    note('play-note-expressive', { at: 35, delay: 0.5, duration: 0.5, note: 69 }),
+  ])
+  const starts = log.filter((line) => line.startsWith('start'))
+  assert.equal(starts.length, 3)
+  assert.equal(log.filter((line) => line.startsWith('drum')).length, 0)
+  // The held note starts now. The live note keeps its place on the map.
+  assert.equal(Number(starts[1].split(' ')[4]), 35)
+  assert.ok(Math.abs(Number(starts[2].split(' ')[4]) - 35.5) < 1e-9)
+})
+
+test('a stale clock map is re-anchored instead of queuing notes far ahead', () => {
+  const { player, log, setNow } = harness()
+  const whenOf = (line: string) => Number(line.split(' ')[4])
+  player.handle([note('play-note-expressive', { at: 5, delay: 0.5, duration: 0.2 })])
+  // The audio clock did not move for 30s of server time.
+  setNow(10.5)
+  player.handle([note('play-note-expressive', { at: 35, delay: 0.5, duration: 0.2, note: 62 })])
+  assert.ok(Math.abs(whenOf(log[1]) - 11) < 1e-9, log[1])
+})
+
 test('a channel control reaches the note that is still scheduled', () => {
   const { player, log } = harness()
   player.handle([
