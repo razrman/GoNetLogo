@@ -14,7 +14,7 @@ import {
   worldAspect,
   writePopoutRect,
   type PopoutRect,
-} from './popoutView'
+} from './popoutGeometry'
 import type { World } from './types'
 import { WorldCanvas } from './WorldCanvas'
 

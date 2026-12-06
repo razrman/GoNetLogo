@@ -10,7 +10,7 @@ import {
   preferFloatingPopout,
   resizePopout,
   worldAspect,
-} from './popoutView.ts'
+} from './popoutGeometry.ts'
 
 test('a popped-out view letterboxes the world and does not stretch it', () => {
   assert.equal(worldAspect(25, 25), 1)
