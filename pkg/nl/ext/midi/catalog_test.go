@@ -206,7 +206,10 @@ func TestRepoGroupManifestMatchesBuiltin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != len(midiGroups) {
+	// The bucket may add groups after the built-in six. Those stay on
+	// the menu. The built-in fallback used when the manifest cannot be
+	// fetched remains the original six, in this order.
+	if len(got) < len(midiGroups) {
 		t.Fatalf("group count %d", len(got))
 	}
 	for i, g := range midiGroups {
@@ -225,16 +228,27 @@ func TestRepoManifestsMatchGroups(t *testing.T) {
 		"blues":        18,
 		"joplin":       14,
 		"unclassified": 56,
-	}
-	if len(counts) != len(midiGroups) {
-		t.Fatalf("group count %d", len(midiGroups))
+		"classical":    40,
 	}
 	for _, g := range midiGroups {
-		want, ok := counts[g.slug]
-		if !ok {
+		if _, ok := counts[g.slug]; !ok {
 			t.Fatalf("no expected count for %s", g.slug)
 		}
-		path := filepath.Join(root, "assets", "midi", g.slug, "manifest.json")
+	}
+	menu, err := os.ReadFile(filepath.Join(root, "assets", "midi", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := parseGroups(menu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range groups {
+		want, ok := counts[g.Slug]
+		if !ok {
+			t.Fatalf("no expected count for %s", g.Slug)
+		}
+		path := filepath.Join(root, "assets", "midi", g.Slug, "manifest.json")
 		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -244,19 +258,19 @@ func TestRepoManifestsMatchGroups(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(names) != want {
-			t.Fatalf("%s has %d files, want %d", g.slug, len(names), want)
+			t.Fatalf("%s has %d files, want %d", g.Slug, len(names), want)
 		}
 		have := map[string]bool{}
 		for _, name := range names {
 			have[name] = true
 		}
-		for _, name := range fallbackFiles["midi/"+g.slug] {
+		for _, name := range fallbackFiles["midi/"+g.Slug] {
 			if !have[name] {
-				t.Fatalf("%s fallback %q is not in the manifest", g.slug, name)
+				t.Fatalf("%s fallback %q is not in the manifest", g.Slug, name)
 			}
 		}
 		if !json.Valid(body) {
-			t.Fatalf("%s manifest is not JSON", g.slug)
+			t.Fatalf("%s manifest is not JSON", g.Slug)
 		}
 	}
 	for _, old := range []string{"pianorolls", "midifiles"} {
