@@ -25,6 +25,7 @@ GoNetLogo models live under `gnl/` so `library/` can stay byte-for-byte upstream
 | --- | --- |
 | `gnl/Beatbox.nlogox` | Stock Beatbox plus the funk1, reggae1, bossa1, boombap1, shuffle1, and disco1 beats, stored in the file as resources. |
 | `gnl/Pianoroll.nlogox` | Falling-note MIDI player. Setup fills the folder menu from `assets/midi/manifest.json`. It is a GoNetLogo model, not part of the upstream library. |
+| `gnl/PianorollV2.nlogox` | The same player with audio-clock scheduling, a longer lookahead, delayed drums, soundfont preload, reverb, and a pedal strip on the right of the roll. |
 | `gnl/Bitmap Example.nlogox` | Bitmap extension example. `swatch.png` sits beside it. |
 | `gnl/Kelly Criterion.nlogox` | Kelly betting model. |
 

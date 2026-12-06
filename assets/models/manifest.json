@@ -1,5 +1,5 @@
 {
-  "version": "df20fdec9d7f769b294a8afba2d99eb4129ddba8ccf2730acf55a6f6f3d64bab",
+  "version": "2ed85e68c8830fc77023e32cd94c6b345a1160cdad7e431032a1ce93cb3e241a",
   "files": [
     {
       "path": "Robby the Robot.nlogo",
@@ -35,6 +35,11 @@
       "path": "gnl/Pianoroll.nlogox",
       "sha256": "ae3cbae3d53b2814197419f17d3c8d4ac60837b13cf05d989cdf0fc759b11deb",
       "size": 35694
+    },
+    {
+      "path": "gnl/PianorollV2.nlogox",
+      "sha256": "b1469119ba8abf24624413771dc15f142579c87571caf0161528d3bc8d7dcb81",
+      "size": 43992
     },
     {
       "path": "gnl/swatch.png",

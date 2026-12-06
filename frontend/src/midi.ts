@@ -1,4 +1,4 @@
-// MIDI file locations for Pianoroll.
+// MIDI file locations for Pianoroll and PianorollV2.
 //
 // The model asks the server to fetch a file (midi:load). This module is
 // the browser-side base URL, built the same way as the soundfont loader:
@@ -16,7 +16,7 @@
 
 export const DEFAULT_MIDI_BASE = 'https://app.sapienexmachina.si/assets/'
 
-// Display labels are what the Pianoroll folder chooser shows. The slug
+// Display labels are what the Pianoroll and PianorollV2 folder chooser shows. The slug
 // is the directory under assets/midi/. "Joplin" matches the slug by case.
 const MIDI_GROUPS: readonly { label: string; slug: string }[] = [
   { label: 'fox trot', slug: 'foxtrot' },

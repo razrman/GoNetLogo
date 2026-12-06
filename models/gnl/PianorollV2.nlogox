@@ -1,0 +1,1103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<model version="NetLogo 7.0.0" snapToGrid="false">
+  <code><![CDATA[
+extensions [ midi sound ]
+
+;; PianorollV2 plays a Standard MIDI File as a falling-note roll.
+;; midi:load runs in the model. The server fetches https on the MIDI
+;; host, under /assets/, or reads a bundled resource. Musical time follows
+;; the timer, not the tick counter, so a dropped frame does not
+;; leave the music behind.
+
+globals [
+  song
+  loaded?
+  playing?
+  paused?
+  resound?
+  song-time
+  clock-mark
+  song-notes
+  song-programs
+  spawned
+  track-overrides
+  song-tracks
+  done-index
+  next-due
+  note-count
+  track-summary
+  song-end
+  restart?
+  at-end?
+  group-rows
+  song-expression
+  song-controls
+  song-pedals
+  pedal-shown
+  voice-generation
+  sched-tempo
+  sched-volume
+  sched-voice
+  sched-reverb?
+  sched-reverb-level
+  next-control
+  reschedule?
+]
+
+breed [ bars bar ]
+bars-own [ note-index start-sec dur-sec ]
+
+to setup
+  clear-all
+  set-default-shape bars "square"
+  set loaded? false
+  set playing? false
+  set paused? false
+  set resound? false
+  set song-time 0
+  set clock-mark timer
+  set done-index 0
+  set next-due 0
+  set note-count 0
+  set song-end 0
+  set restart? false
+  set at-end? false
+  set track-overrides n-values 32 ["from file"]
+  set song-tracks []
+  set track-summary "(no song)"
+  set song-notes []
+  set song-programs []
+  set song-expression []
+  set song-controls []
+  set song-pedals []
+  set pedal-shown ""
+  set voice-generation 0
+  set next-control 0
+  set reschedule? false
+  set spawned []
+  set sched-tempo tempo
+  set sched-volume volume
+  set sched-voice 0
+  set sched-reverb? reverb?
+  set sched-reverb-level reverb-level
+  apply-reverb
+  draw-keyboard
+  on-chooser "folder" "choose-folder"
+  on-chooser "song-file" "choose-song"
+  on-chooser "instrument" "choose-instrument"
+  on-chooser "edit-track" "choose-edit-track"
+  on-chooser "track-instrument" "choose-track-instrument"
+  fill-track-chooser
+  fill-folder-chooser
+  choose-folder
+  reset-ticks
+end
+
+;; The forever button is play. Clicking it again stops the button.
+;; pause asks the next go to stop that button and silence the notes.
+to go
+  sync-reverb
+  if paused? [
+    set paused? false
+    set playing? false
+    set clock-mark timer
+    stop
+  ]
+  if restart? or at-end? [
+    rewind-music
+    set restart? false
+  ]
+  if loaded? and is-list? song-notes [
+    ifelse not playing? [
+      set playing? true
+      set clock-mark timer
+    ] [
+      let dt timer - clock-mark
+      set clock-mark timer
+      if dt < 0 [ set dt 0 ]
+      set song-time song-time + dt * tempo
+    ]
+    if song-end > 0 and song-time >= song-end [
+      sound:stop-music
+      set playing? false
+      set at-end? true
+      tick
+      stop
+    ]
+    refresh-roll
+    play-due
+  ]
+  tick
+end
+
+to pause
+  sound:stop-music
+  ifelse playing? [
+    set paused? true
+    set resound? true
+  ] [
+    set paused? false
+  ]
+end
+
+to rewind-music
+  sound:stop-music
+  set song-time 0
+  set playing? false
+  set paused? false
+  set resound? false
+  set at-end? false
+  set clock-mark timer
+  set done-index 0
+  set next-due 0
+  set next-control 0
+  set pedal-shown ""
+  if is-list? song-notes [
+    set spawned n-values length song-notes [false]
+  ]
+  ask bars [ die ]
+  clear-drawing
+  draw-keyboard
+  label-pedals
+end
+
+to sync-reverb
+  if reverb? = sched-reverb? and reverb-level = sched-reverb-level [ stop ]
+  apply-reverb
+end
+
+to apply-reverb
+  sound:set-reverb reverb? reverb-level
+  set sched-reverb? reverb?
+  set sched-reverb-level reverb-level
+end
+
+;; Wall-clock seconds of music scheduled ahead of the playhead.
+;; The audio clock, not a timer, starts each note.
+to-report play-horizon
+  report 0.75
+end
+
+to remember-schedule
+  set sched-tempo tempo
+  set sched-volume volume
+  set sched-voice voice-generation
+end
+
+to-report schedule-dirty?
+  if sched-tempo != tempo [ report true ]
+  if sched-volume != volume [ report true ]
+  if sched-voice != voice-generation [ report true ]
+  report false
+end
+
+to rewind-cursors
+  set next-due done-index
+  while [next-due < length song-notes and note-end next-due < song-time - 0.02] [
+    set next-due next-due + 1
+  ]
+  set next-control 0
+  if is-list? song-controls [
+    while [next-control < length song-controls and item 0 (item next-control song-controls) < song-time - 0.02] [
+      set next-control next-control + 1
+    ]
+  ]
+end
+
+to preload-song
+  let names []
+  if is-list? song-programs [
+    foreach song-programs [ p ->
+      if not member? p names [ set names lput p names ]
+    ]
+  ]
+  if not member? "DRUMS" names [ set names lput "DRUMS" names ]
+  sound:preload names
+end
+
+;; group-rows is the CDN menu. Each row is [label slug]. midi:groups
+;; reads assets/midi/manifest.json and falls back to the six built-in
+;; groups. The first row is the setup default. The chooser in this file
+;; still lists those six so the menu is not empty before setup.
+to fill-folder-chooser
+  set group-rows midi:groups
+  let labels []
+  if is-list? group-rows [
+    foreach group-rows [ row ->
+      set labels lput (item 0 row) labels
+    ]
+  ]
+  if empty? labels [ stop ]
+  set folder item 0 labels
+  set-chooser-items "folder" labels
+end
+
+;; midi:files and midi:file-url take the CDN directory midi/<slug>.
+to-report midi-folder
+  if is-list? group-rows [
+    foreach group-rows [ row ->
+      if item 0 row = folder [ report (word "midi/" item 1 row) ]
+    ]
+  ]
+  report ""
+end
+
+;; The folder and file dropdowns call these. No list button.
+to choose-folder
+  set-chooser-items "song-file" midi:files midi-folder
+  load-selected
+end
+
+to choose-song
+  load-selected
+end
+
+to load-selected
+  if not is-string? song-file [ stop ]
+  if song-file = "" or song-file = "(none)" [ stop ]
+  sound:stop-music
+  carefully [
+    set song midi:load midi:file-url midi-folder song-file
+    install-song
+    set restart? true
+  ] [
+    print error-message
+    set loaded? false
+  ]
+end
+
+;; Tests call this with an allowed URL.
+to load-path [path]
+  sound:stop-music
+  set song midi:load path
+  install-song
+end
+
+to install-song
+  set song-notes midi:notes song
+  set song-programs midi:note-programs song
+  set song-expression midi:note-expression song
+  set song-controls midi:controls song
+  set song-pedals midi:pedals song
+  set spawned n-values (length song-notes) [false]
+  set note-count length song-notes
+  set done-index 0
+  set next-due 0
+  set next-control 0
+  set pedal-shown ""
+  set song-time 0
+  set playing? false
+  set paused? false
+  set resound? false
+  set at-end? false
+  set restart? false
+  set clock-mark timer
+  set loaded? true
+  set track-overrides n-values 32 ["from file"]
+  set song-tracks midi:tracks song
+  set-song-end
+  ask bars [ die ]
+  clear-drawing
+  fill-track-chooser
+  build-summary
+  draw-keyboard
+  preload-song
+  remember-schedule
+  label-pedals
+end
+
+to set-song-end
+  set song-end 0
+  let i 0
+  while [is-list? song-notes and i < length song-notes] [
+    let ends note-end i
+    if ends > song-end [ set song-end ends ]
+    set i i + 1
+  ]
+end
+
+;; The tracks monitor names the instrument that will play, not only the
+;; program stored in the file. A track override wins, then the instrument
+;; menu, then the file (channel 9 is the drum kit).
+;; One line per track that has notes. A conductor track with no notes,
+;; such as T0 in some files, is left out. The color name matches the bars.
+to build-summary
+  let line ""
+  if is-list? song-tracks [
+    foreach song-tracks [ t ->
+      if item 1 t > 0 [
+        let id item 0 t
+        let file-name item 2 t
+        let channel item 3 t
+        let used track-voice id channel file-name
+        let bit (word track-color-name id "  T" id "  " used)
+        if used != file-name [
+          set bit (word bit " (file: " file-name ")")
+        ]
+        set bit (word bit "  ch " channel "  " item 1 t " notes")
+        if length item 4 t > 0 [
+          foreach item 4 t [ name ->
+            set bit (word bit "  [" name "]")
+          ]
+        ]
+        ifelse line = ""
+          [ set line bit ]
+          [ set line (word line "\n" bit) ]
+      ]
+    ]
+  ]
+  ifelse line = "" [
+    ifelse is-list? song-tracks and not empty? song-tracks
+      [ set track-summary "(no notes)" ]
+      [ set track-summary "(no song)" ]
+  ] [
+    set track-summary line
+  ]
+end
+
+to-report track-voice [track channel file-name]
+  if is-list? track-overrides and track >= 0 and track < length track-overrides [
+    let over item track track-overrides
+    if over != "from file" [ report over ]
+  ]
+  if instrument != "from file" [ report instrument ]
+  if channel = 9 [ report "STANDARD DRUM KIT" ]
+  if is-string? file-name and file-name != "" [ report file-name ]
+  report "ACOUSTIC GRAND PIANO"
+end
+
+to choose-instrument
+  set voice-generation voice-generation + 1
+  if instrument != "from file" [ sound:preload instrument ]
+  build-summary
+end
+
+to choose-edit-track
+  show-track-override
+end
+
+to choose-track-instrument
+  apply-track-instrument
+end
+
+;; The track menu is one row per track that has notes. A one-track song says so.
+to fill-track-chooser
+  let names []
+  if is-list? song-tracks [
+    foreach song-tracks [ t ->
+      if item 1 t > 0 [
+        let label (word "T" item 0 t " " item 2 t)
+        if length item 4 t > 0 [
+          foreach item 4 t [ name ->
+            set label (word label "  [" name "]")
+          ]
+        ]
+        set names lput label names
+      ]
+    ]
+  ]
+  if length names = 1 [
+    set names replace-item 0 names (word item 0 names " (only track)")
+  ]
+  ifelse empty? names [
+    set-chooser-items "edit-track" ["(no tracks)"]
+  ] [
+    set-chooser-items "edit-track" names
+    show-track-override
+  ]
+end
+
+;; The track instrument menu shows the override for the track just picked.
+to show-track-override
+  let name "from file"
+  let i track-index
+  if is-list? track-overrides and i >= 0 and i < length track-overrides [
+    set name item i track-overrides
+  ]
+  set track-instrument name
+  set-chooser-items "track-instrument" fput "from file" sound:instruments
+end
+
+to-report track-index
+  if not is-string? edit-track [ report -1 ]
+  let space position " " edit-track
+  if not is-number? space or space < 2 [ report -1 ]
+  report read-from-string substring edit-track 1 space
+end
+
+to apply-track-instrument
+  if not is-list? track-overrides [
+    set track-overrides n-values 32 ["from file"]
+  ]
+  let i track-index
+  if i < 0 or i >= length track-overrides [ stop ]
+  set track-overrides replace-item i track-overrides track-instrument
+  set voice-generation voice-generation + 1
+  if track-instrument != "from file" [ sound:preload track-instrument ]
+  build-summary
+end
+
+to refresh-roll
+  if not is-list? song-notes or empty? song-notes [ stop ]
+  while [done-index < length song-notes and note-end done-index < song-time - 0.05] [
+    set done-index done-index + 1
+  ]
+  let horizon song-time + horizon-sec
+  let i done-index
+  while [i < length song-notes and item 0 (item i song-notes) <= horizon] [
+    let n item i song-notes
+    let ends (item 0 n) + (item 1 n)
+    if ends >= song-time and not item i spawned [
+      ;; xcor is the MIDI pitch minus 21, so 0 is the left edge and 127 the right.
+      if item 2 n >= 0 and item 2 n <= 127 [ spawn-bar i n ]
+      set spawned replace-item i spawned true
+    ]
+    set i i + 1
+  ]
+  ask bars [
+    if start-sec + dur-sec < song-time - 0.05 [ die ]
+  ]
+  clear-drawing
+  ask bars [ draw-bar ]
+  light-keys
+  draw-pedal-strip
+end
+
+to spawn-bar [i n]
+  create-bars 1 [
+    set note-index i
+    set start-sec item 0 n
+    set dur-sec item 1 n
+    set xcor (item 2 n) - 21
+    set ycor 4.5
+    set color track-color item 4 n
+    set size 0.8
+    set shape "square"
+    hide-turtle
+    set pen-size 1.5
+  ]
+end
+
+to draw-bar
+  let y0 time-y start-sec
+  let y1 time-y (start-sec + dur-sec)
+  if y0 < 4.5 [ set y0 4.5 ]
+  let top max-pycor + 0.49
+  if y0 > top [ set y0 top ]
+  if y1 > top [ set y1 top ]
+  if y1 < y0 + 0.15 [ set y1 y0 + 0.15 ]
+  if y1 > top [ set y1 top ]
+  pen-up
+  setxy xcor y0
+  set pen-size 1.5
+  pen-down
+  if y1 > y0 [ setxy xcor y1 ]
+  pen-up
+end
+
+to light-keys
+  draw-keyboard
+  ask bars [
+    if start-sec <= song-time and song-time < start-sec + dur-sec [
+      ask patches with [pxcor = [xcor] of myself and pycor <= 4] [
+        set pcolor [color] of myself
+      ]
+    ]
+  ]
+end
+
+to play-due
+  if not is-list? song-notes or empty? song-notes [ stop ]
+  if schedule-dirty? [
+    sound:stop-music
+    set reschedule? true
+    remember-schedule
+  ]
+  if resound? or reschedule? [
+    set resound? false
+    set reschedule? false
+    rewind-cursors
+  ]
+  let horizon song-time + play-horizon * tempo
+  while [next-due < length song-notes and item 0 (item next-due song-notes) <= horizon] [
+    play-one next-due
+    set next-due next-due + 1
+  ]
+  play-controls
+end
+
+to play-controls
+  if not is-list? song-controls [ stop ]
+  let horizon song-time + play-horizon * tempo
+  while [next-control < length song-controls and item 0 (item next-control song-controls) <= horizon] [
+    let c item next-control song-controls
+    let t item 0 c
+    let delay (t - song-time) / tempo
+    if delay < 0 [ set delay 0 ]
+    sound:control-later delay item 1 c control-code item 2 c item 3 c
+    set next-control next-control + 1
+  ]
+end
+
+to-report control-code [name]
+  if name = "mod" [ report 1 ]
+  if name = "level" [ report 7 ]
+  if name = "bend" [ report 128 ]
+  report 0
+end
+
+to play-one [i]
+  let n item i song-notes
+  let start item 0 n
+  let dur item 1 n
+  let vel scaled-velocity item 3 n
+  let channel item 5 n
+  let remain dur - (song-time - start)
+  if remain <= 0.01 or vel <= 0 [ stop ]
+  let delay (start - song-time) / tempo
+  if delay < 0 [ set delay 0 ]
+  let held remain / tempo
+  let inst picked-instrument (item 4 n) channel i
+  let expr note-expr i start channel
+  let bend item 0 expr
+  let wheel item 1 expr
+  let level item 2 expr
+  let soft item 3 expr
+  ifelse channel = 9 and inst = "STANDARD DRUM KIT" [
+    let v round (vel * level * soft)
+    if v > 127 [ set v 127 ]
+    if v > 0 [ sound:play-drum-later delay item 2 n v ]
+  ] [
+    let v round (vel * soft)
+    if v < 0 [ set v 0 ]
+    if v > 127 [ set v 127 ]
+    sound:play-note-expressive delay inst item 2 n v held bend wheel level channel
+  ]
+end
+
+to-report note-expr [i start channel]
+  if start < song-time - 0.001 [ report midi:at song song-time channel ]
+  if is-list? song-expression and i >= 0 and i < length song-expression [
+    report item i song-expression
+  ]
+  report [0 0 1 1]
+end
+
+to draw-keyboard
+  ask patches [
+    ifelse pxcor > key-max [
+      set pcolor black
+    ] [
+      ifelse pycor <= 4 [
+        ifelse black-key? (pxcor + 21) and pycor >= 2
+          [ set pcolor black ]
+          [ set pcolor white ]
+      ] [
+        set pcolor black
+      ]
+    ]
+  ]
+end
+
+to-report key-max
+  report 106
+end
+
+to-report sustain-col
+  report 108
+end
+
+to-report soft-col
+  report 109
+end
+
+to-report sost-col
+  report 110
+end
+
+to-report song-has-pedals?
+  report is-list? song-pedals and not empty? song-pedals
+end
+
+to label-pedals
+  ifelse song-has-pedals? [
+    ask patch sustain-col 0 [ set plabel "sus" set plabel-color white ]
+    ask patch soft-col 0 [ set plabel "soft" set plabel-color white ]
+    ask patch sost-col 0 [ set plabel "sos" set plabel-color white ]
+  ] [
+    ask patches with [pxcor > key-max] [ set plabel "" ]
+  ]
+end
+
+;; The pedal columns sit to the right of MIDI 127. Falling spans scroll
+;; with the roll. The five key rows change only when a pedal presses or lifts.
+to draw-pedal-strip
+  if not song-has-pedals? [ stop ]
+  foreach [108 109 110] [ col ->
+    let y 5
+    while [y <= max-pycor] [
+      ask patch col y [ set pcolor black ]
+      set y y + 1
+    ]
+  ]
+  paint-pedal "sustain" sustain-col green
+  paint-pedal "soft" soft-col cyan
+  paint-pedal "sostenuto" sost-col orange
+  let live ""
+  if pedal-down-now? "sustain" [ set live word live "s" ]
+  if pedal-down-now? "soft" [ set live word live "f" ]
+  if pedal-down-now? "sostenuto" [ set live word live "o" ]
+  if live = pedal-shown [ stop ]
+  set pedal-shown live
+  paint-pedal-keys "sustain" sustain-col green
+  paint-pedal-keys "soft" soft-col cyan
+  paint-pedal-keys "sostenuto" sost-col orange
+end
+
+to paint-pedal [kind col paint]
+  if not is-list? song-pedals [ stop ]
+  foreach song-pedals [ span ->
+    if item 2 span = kind [
+      let t0 item 0 span
+      let t1 item 1 span
+      if t1 >= song-time and t0 <= song-time + horizon-sec [
+        let y0 time-y t0
+        let y1 time-y t1
+        if y0 < 5 [ set y0 5 ]
+        if y1 > max-pycor [ set y1 max-pycor ]
+        if y1 >= y0 [
+          let y floor y0
+          let yend floor y1
+          while [y <= yend] [
+            if y >= 5 and y <= max-pycor [
+              ask patch col y [ set pcolor paint ]
+            ]
+            set y y + 1
+          ]
+        ]
+      ]
+    ]
+  ]
+end
+
+to paint-pedal-keys [kind col paint]
+  let down? pedal-down-now? kind
+  let y 0
+  while [y <= 4] [
+    ask patch col y [
+      ifelse down? [ set pcolor paint ] [ set pcolor black ]
+    ]
+    set y y + 1
+  ]
+end
+
+to-report pedal-down-now? [kind]
+  if not is-list? song-pedals [ report false ]
+  foreach song-pedals [ span ->
+    if item 2 span = kind and item 0 span <= song-time and song-time < item 1 span [
+      report true
+    ]
+  ]
+  report false
+end
+
+to-report note-end [i]
+  let n item i song-notes
+  report (item 0 n) + (item 1 n)
+end
+
+to-report time-y [t]
+  ;; 4.5 is the top of the keys. The look-ahead window ends on max-pycor.
+  ;; max-pycor + 0.5 is outside a non-wrapping world, so a note that
+  ;; starts exactly at the horizon used to be rejected by setxy.
+  report 4.5 + (t - song-time) / horizon-sec * (max-pycor - 4.5)
+end
+
+to-report horizon-sec
+  ifelse look-ahead <= 0 [ report 5 ] [ report look-ahead ]
+end
+
+to-report tempo
+  ifelse tempo-scale <= 0 [ report 1 ] [ report tempo-scale ]
+end
+
+to-report scaled-velocity [vel]
+  let v round (vel * volume / 127)
+  if v < 0 [ report 0 ]
+  if v > 127 [ report 127 ]
+  report v
+end
+
+to-report picked-instrument [track channel index]
+  if is-list? track-overrides and track >= 0 and track < length track-overrides [
+    let over item track track-overrides
+    if over != "from file" [ report over ]
+  ]
+  if instrument != "from file" [ report instrument ]
+  if channel = 9 [ report "STANDARD DRUM KIT" ]
+  if is-list? song-programs and index >= 0 and index < length song-programs [
+    report item index song-programs
+  ]
+  report "ACOUSTIC GRAND PIANO"
+end
+
+to-report track-color [track]
+  let colors [15 25 45 65 85 105 115 125 135 55 75 95]
+  report item (track mod length colors) colors
+end
+
+to-report track-color-name [track]
+  let names ["red" "orange" "yellow" "lime" "cyan" "blue" "violet" "magenta" "pink" "green" "turquoise" "sky"]
+  report item (track mod length names) names
+end
+
+to-report black-key? [pitch]
+  let n pitch mod 12
+  report n = 1 or n = 3 or n = 6 or n = 8 or n = 10
+end
+
+; PianorollV2 was written for GoNetLogo.
+]]></code>
+  <widgets>
+    <view x="360" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="0" height="345" showTickCounter="true" patchSize="5.0" fontSize="10" wrappingAllowedY="false" width="660" tickCounterLabel="ticks" maxPycor="68" updateMode="1" maxPxcor="110" minPxcor="-21"></view>
+    <button x="8" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="108" display="setup">setup</button>
+    <button x="122" y="10" height="36" disableUntilTicks="true" forever="true" kind="Observer" width="108" display="play">go</button>
+    <button x="236" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="pause">pause</button>
+    <chooser x="8" y="54" height="55" variable="folder" current="0" width="338" display="folder">
+      <choice type="string" value="fox trot"></choice>
+      <choice type="string" value="jazz"></choice>
+      <choice type="string" value="ragtime"></choice>
+      <choice type="string" value="blues"></choice>
+      <choice type="string" value="Joplin"></choice>
+      <choice type="string" value="unclassified"></choice>
+    </chooser>
+    <chooser x="8" y="116" height="55" variable="song-file" current="0" width="338" display="file">
+      <choice type="string" value="(none)"></choice>
+    </chooser>
+    <slider x="8" step="0.05" y="180" max="2.0" width="338" display="tempo scale" height="48" min="0.25" direction="Horizontal" default="1.0" variable="tempo-scale"></slider>
+    <slider x="8" step="1.0" y="232" max="127.0" width="338" display="volume" height="48" min="0.0" direction="Horizontal" default="100.0" variable="volume"></slider>
+    <slider x="8" step="0.5" y="284" max="16.0" width="338" display="look ahead (seconds)" height="48" min="2.0" direction="Horizontal" default="5.0" variable="look-ahead"></slider>
+    <switch x="8" y="340" height="36" on="true" variable="reverb?" width="120" display="reverb"></switch>
+    <slider x="8" step="1" y="384" max="100" width="338" display="reverb level" height="48" min="0" direction="Horizontal" default="30" variable="reverb-level"></slider>
+    <chooser x="8" y="470" height="55" variable="instrument" current="0" width="338" display="instrument">
+      <choice type="string" value="from file"></choice>
+      <choice type="string" value="ACOUSTIC GRAND PIANO"></choice>
+      <choice type="string" value="BRIGHT ACOUSTIC PIANO"></choice>
+      <choice type="string" value="ELECTRIC GRAND PIANO"></choice>
+      <choice type="string" value="HONKY-TONK PIANO"></choice>
+      <choice type="string" value="ELECTRIC PIANO 1"></choice>
+      <choice type="string" value="ELECTRIC PIANO 2"></choice>
+      <choice type="string" value="HARPSICHORD"></choice>
+      <choice type="string" value="CLAVI"></choice>
+      <choice type="string" value="CELESTA"></choice>
+      <choice type="string" value="GLOCKENSPIEL"></choice>
+      <choice type="string" value="MUSIC BOX"></choice>
+      <choice type="string" value="VIBRAPHONE"></choice>
+      <choice type="string" value="MARIMBA"></choice>
+      <choice type="string" value="XYLOPHONE"></choice>
+      <choice type="string" value="TUBULAR BELLS"></choice>
+      <choice type="string" value="DULCIMER"></choice>
+      <choice type="string" value="DRAWBAR ORGAN"></choice>
+      <choice type="string" value="PERCUSSIVE ORGAN"></choice>
+      <choice type="string" value="ROCK ORGAN"></choice>
+      <choice type="string" value="CHURCH ORGAN"></choice>
+      <choice type="string" value="REED ORGAN"></choice>
+      <choice type="string" value="ACCORDION"></choice>
+      <choice type="string" value="HARMONICA"></choice>
+      <choice type="string" value="TANGO ACCORDION"></choice>
+      <choice type="string" value="NYLON STRING GUITAR"></choice>
+      <choice type="string" value="STEEL ACOUSTIC GUITAR"></choice>
+      <choice type="string" value="JAZZ ELECTRIC GUITAR"></choice>
+      <choice type="string" value="CLEAN ELECTRIC GUITAR"></choice>
+      <choice type="string" value="MUTED ELECTRIC GUITAR"></choice>
+      <choice type="string" value="OVERDRIVEN GUITAR"></choice>
+      <choice type="string" value="DISTORTION GUITAR"></choice>
+      <choice type="string" value="GUITAR HARMONICS"></choice>
+      <choice type="string" value="ACOUSTIC BASS"></choice>
+      <choice type="string" value="FINGERED ELECTRIC BASS"></choice>
+      <choice type="string" value="PICKED ELECTRIC BASS"></choice>
+      <choice type="string" value="FRETLESS BASS"></choice>
+      <choice type="string" value="SLAP BASS 1"></choice>
+      <choice type="string" value="SLAP BASS 2"></choice>
+      <choice type="string" value="SYNTH BASS 1"></choice>
+      <choice type="string" value="SYNTH BASS 2"></choice>
+      <choice type="string" value="VIOLIN"></choice>
+      <choice type="string" value="VIOLA"></choice>
+      <choice type="string" value="CELLO"></choice>
+      <choice type="string" value="CONTRABASS"></choice>
+      <choice type="string" value="TREMOLO STRINGS"></choice>
+      <choice type="string" value="PIZZICATO STRINGS"></choice>
+      <choice type="string" value="ORCHESTRAL HARP"></choice>
+      <choice type="string" value="TIMPANI"></choice>
+      <choice type="string" value="STRING ENSEMBLE 1"></choice>
+      <choice type="string" value="STRING ENSEMBLE 2"></choice>
+      <choice type="string" value="SYNTH STRINGS 1"></choice>
+      <choice type="string" value="SYNTH STRINGS 2"></choice>
+      <choice type="string" value="CHOIR AAHS"></choice>
+      <choice type="string" value="VOICE OOHS"></choice>
+      <choice type="string" value="SYNTH VOICE"></choice>
+      <choice type="string" value="ORCHESTRA HIT"></choice>
+      <choice type="string" value="TRUMPET"></choice>
+      <choice type="string" value="TROMBONE"></choice>
+      <choice type="string" value="TUBA"></choice>
+      <choice type="string" value="MUTED TRUMPET"></choice>
+      <choice type="string" value="FRENCH HORN"></choice>
+      <choice type="string" value="BRASS SECTION"></choice>
+      <choice type="string" value="SYNTH BRASS 1"></choice>
+      <choice type="string" value="SYNTH BRASS 2"></choice>
+      <choice type="string" value="SOPRANO SAX"></choice>
+      <choice type="string" value="ALTO SAX"></choice>
+      <choice type="string" value="TENOR SAX"></choice>
+      <choice type="string" value="BARITONE SAX"></choice>
+      <choice type="string" value="OBOE"></choice>
+      <choice type="string" value="ENGLISH HORN"></choice>
+      <choice type="string" value="BASSOON"></choice>
+      <choice type="string" value="CLARINET"></choice>
+      <choice type="string" value="PICCOLO"></choice>
+      <choice type="string" value="FLUTE"></choice>
+      <choice type="string" value="RECORDER"></choice>
+      <choice type="string" value="PAN FLUTE"></choice>
+      <choice type="string" value="BLOWN BOTTLE"></choice>
+      <choice type="string" value="SHAKUHACHI"></choice>
+      <choice type="string" value="WHISTLE"></choice>
+      <choice type="string" value="OCARINA"></choice>
+      <choice type="string" value="SQUARE WAVE"></choice>
+      <choice type="string" value="SAWTOOTH WAVE"></choice>
+      <choice type="string" value="CALLIOPE"></choice>
+      <choice type="string" value="CHIFF"></choice>
+      <choice type="string" value="CHARANG"></choice>
+      <choice type="string" value="VOICE"></choice>
+      <choice type="string" value="FIFTHS"></choice>
+      <choice type="string" value="BASS AND LEAD"></choice>
+      <choice type="string" value="NEW AGE"></choice>
+      <choice type="string" value="WARM"></choice>
+      <choice type="string" value="POLYSYNTH"></choice>
+      <choice type="string" value="CHOIR"></choice>
+      <choice type="string" value="BOWED"></choice>
+      <choice type="string" value="METAL"></choice>
+      <choice type="string" value="HALO"></choice>
+      <choice type="string" value="SWEEP"></choice>
+      <choice type="string" value="RAIN"></choice>
+      <choice type="string" value="SOUNDTRACK"></choice>
+      <choice type="string" value="CRYSTAL"></choice>
+      <choice type="string" value="ATMOSPHERE"></choice>
+      <choice type="string" value="BRIGHTNESS"></choice>
+      <choice type="string" value="GOBLINS"></choice>
+      <choice type="string" value="ECHOES"></choice>
+      <choice type="string" value="SCI-FI"></choice>
+      <choice type="string" value="SITAR"></choice>
+      <choice type="string" value="BANJO"></choice>
+      <choice type="string" value="SHAMISEN"></choice>
+      <choice type="string" value="KOTO"></choice>
+      <choice type="string" value="KALIMBA"></choice>
+      <choice type="string" value="BAG PIPE"></choice>
+      <choice type="string" value="FIDDLE"></choice>
+      <choice type="string" value="SHANAI"></choice>
+      <choice type="string" value="TINKLE BELL"></choice>
+      <choice type="string" value="AGOGO"></choice>
+      <choice type="string" value="STEEL DRUMS"></choice>
+      <choice type="string" value="WOODBLOCK"></choice>
+      <choice type="string" value="TAIKO DRUM"></choice>
+      <choice type="string" value="MELODIC TOM"></choice>
+      <choice type="string" value="SYNTH DRUM"></choice>
+      <choice type="string" value="REVERSE CYMBAL"></choice>
+      <choice type="string" value="GUITAR FRET NOISE"></choice>
+      <choice type="string" value="BREATH NOISE"></choice>
+      <choice type="string" value="SEASHORE"></choice>
+      <choice type="string" value="BIRD TWEET"></choice>
+      <choice type="string" value="TELEPHONE RING"></choice>
+      <choice type="string" value="HELICOPTER"></choice>
+      <choice type="string" value="APPLAUSE"></choice>
+      <choice type="string" value="GUNSHOT"></choice>
+    </chooser>
+    <chooser x="8" y="532" height="55" variable="edit-track" current="0" width="338" display="track">
+      <choice type="string" value="(no tracks)"></choice>
+    </chooser>
+    <chooser x="8" y="594" height="55" variable="track-instrument" current="0" width="338" display="track instrument">
+      <choice type="string" value="from file"></choice>
+      <choice type="string" value="ACOUSTIC GRAND PIANO"></choice>
+      <choice type="string" value="BRIGHT ACOUSTIC PIANO"></choice>
+      <choice type="string" value="ELECTRIC GRAND PIANO"></choice>
+      <choice type="string" value="HONKY-TONK PIANO"></choice>
+      <choice type="string" value="ELECTRIC PIANO 1"></choice>
+      <choice type="string" value="ELECTRIC PIANO 2"></choice>
+      <choice type="string" value="HARPSICHORD"></choice>
+      <choice type="string" value="CLAVI"></choice>
+      <choice type="string" value="CELESTA"></choice>
+      <choice type="string" value="GLOCKENSPIEL"></choice>
+      <choice type="string" value="MUSIC BOX"></choice>
+      <choice type="string" value="VIBRAPHONE"></choice>
+      <choice type="string" value="MARIMBA"></choice>
+      <choice type="string" value="XYLOPHONE"></choice>
+      <choice type="string" value="TUBULAR BELLS"></choice>
+      <choice type="string" value="DULCIMER"></choice>
+      <choice type="string" value="DRAWBAR ORGAN"></choice>
+      <choice type="string" value="PERCUSSIVE ORGAN"></choice>
+      <choice type="string" value="ROCK ORGAN"></choice>
+      <choice type="string" value="CHURCH ORGAN"></choice>
+      <choice type="string" value="REED ORGAN"></choice>
+      <choice type="string" value="ACCORDION"></choice>
+      <choice type="string" value="HARMONICA"></choice>
+      <choice type="string" value="TANGO ACCORDION"></choice>
+      <choice type="string" value="NYLON STRING GUITAR"></choice>
+      <choice type="string" value="STEEL ACOUSTIC GUITAR"></choice>
+      <choice type="string" value="JAZZ ELECTRIC GUITAR"></choice>
+      <choice type="string" value="CLEAN ELECTRIC GUITAR"></choice>
+      <choice type="string" value="MUTED ELECTRIC GUITAR"></choice>
+      <choice type="string" value="OVERDRIVEN GUITAR"></choice>
+      <choice type="string" value="DISTORTION GUITAR"></choice>
+      <choice type="string" value="GUITAR HARMONICS"></choice>
+      <choice type="string" value="ACOUSTIC BASS"></choice>
+      <choice type="string" value="FINGERED ELECTRIC BASS"></choice>
+      <choice type="string" value="PICKED ELECTRIC BASS"></choice>
+      <choice type="string" value="FRETLESS BASS"></choice>
+      <choice type="string" value="SLAP BASS 1"></choice>
+      <choice type="string" value="SLAP BASS 2"></choice>
+      <choice type="string" value="SYNTH BASS 1"></choice>
+      <choice type="string" value="SYNTH BASS 2"></choice>
+      <choice type="string" value="VIOLIN"></choice>
+      <choice type="string" value="VIOLA"></choice>
+      <choice type="string" value="CELLO"></choice>
+      <choice type="string" value="CONTRABASS"></choice>
+      <choice type="string" value="TREMOLO STRINGS"></choice>
+      <choice type="string" value="PIZZICATO STRINGS"></choice>
+      <choice type="string" value="ORCHESTRAL HARP"></choice>
+      <choice type="string" value="TIMPANI"></choice>
+      <choice type="string" value="STRING ENSEMBLE 1"></choice>
+      <choice type="string" value="STRING ENSEMBLE 2"></choice>
+      <choice type="string" value="SYNTH STRINGS 1"></choice>
+      <choice type="string" value="SYNTH STRINGS 2"></choice>
+      <choice type="string" value="CHOIR AAHS"></choice>
+      <choice type="string" value="VOICE OOHS"></choice>
+      <choice type="string" value="SYNTH VOICE"></choice>
+      <choice type="string" value="ORCHESTRA HIT"></choice>
+      <choice type="string" value="TRUMPET"></choice>
+      <choice type="string" value="TROMBONE"></choice>
+      <choice type="string" value="TUBA"></choice>
+      <choice type="string" value="MUTED TRUMPET"></choice>
+      <choice type="string" value="FRENCH HORN"></choice>
+      <choice type="string" value="BRASS SECTION"></choice>
+      <choice type="string" value="SYNTH BRASS 1"></choice>
+      <choice type="string" value="SYNTH BRASS 2"></choice>
+      <choice type="string" value="SOPRANO SAX"></choice>
+      <choice type="string" value="ALTO SAX"></choice>
+      <choice type="string" value="TENOR SAX"></choice>
+      <choice type="string" value="BARITONE SAX"></choice>
+      <choice type="string" value="OBOE"></choice>
+      <choice type="string" value="ENGLISH HORN"></choice>
+      <choice type="string" value="BASSOON"></choice>
+      <choice type="string" value="CLARINET"></choice>
+      <choice type="string" value="PICCOLO"></choice>
+      <choice type="string" value="FLUTE"></choice>
+      <choice type="string" value="RECORDER"></choice>
+      <choice type="string" value="PAN FLUTE"></choice>
+      <choice type="string" value="BLOWN BOTTLE"></choice>
+      <choice type="string" value="SHAKUHACHI"></choice>
+      <choice type="string" value="WHISTLE"></choice>
+      <choice type="string" value="OCARINA"></choice>
+      <choice type="string" value="SQUARE WAVE"></choice>
+      <choice type="string" value="SAWTOOTH WAVE"></choice>
+      <choice type="string" value="CALLIOPE"></choice>
+      <choice type="string" value="CHIFF"></choice>
+      <choice type="string" value="CHARANG"></choice>
+      <choice type="string" value="VOICE"></choice>
+      <choice type="string" value="FIFTHS"></choice>
+      <choice type="string" value="BASS AND LEAD"></choice>
+      <choice type="string" value="NEW AGE"></choice>
+      <choice type="string" value="WARM"></choice>
+      <choice type="string" value="POLYSYNTH"></choice>
+      <choice type="string" value="CHOIR"></choice>
+      <choice type="string" value="BOWED"></choice>
+      <choice type="string" value="METAL"></choice>
+      <choice type="string" value="HALO"></choice>
+      <choice type="string" value="SWEEP"></choice>
+      <choice type="string" value="RAIN"></choice>
+      <choice type="string" value="SOUNDTRACK"></choice>
+      <choice type="string" value="CRYSTAL"></choice>
+      <choice type="string" value="ATMOSPHERE"></choice>
+      <choice type="string" value="BRIGHTNESS"></choice>
+      <choice type="string" value="GOBLINS"></choice>
+      <choice type="string" value="ECHOES"></choice>
+      <choice type="string" value="SCI-FI"></choice>
+      <choice type="string" value="SITAR"></choice>
+      <choice type="string" value="BANJO"></choice>
+      <choice type="string" value="SHAMISEN"></choice>
+      <choice type="string" value="KOTO"></choice>
+      <choice type="string" value="KALIMBA"></choice>
+      <choice type="string" value="BAG PIPE"></choice>
+      <choice type="string" value="FIDDLE"></choice>
+      <choice type="string" value="SHANAI"></choice>
+      <choice type="string" value="TINKLE BELL"></choice>
+      <choice type="string" value="AGOGO"></choice>
+      <choice type="string" value="STEEL DRUMS"></choice>
+      <choice type="string" value="WOODBLOCK"></choice>
+      <choice type="string" value="TAIKO DRUM"></choice>
+      <choice type="string" value="MELODIC TOM"></choice>
+      <choice type="string" value="SYNTH DRUM"></choice>
+      <choice type="string" value="REVERSE CYMBAL"></choice>
+      <choice type="string" value="GUITAR FRET NOISE"></choice>
+      <choice type="string" value="BREATH NOISE"></choice>
+      <choice type="string" value="SEASHORE"></choice>
+      <choice type="string" value="BIRD TWEET"></choice>
+      <choice type="string" value="TELEPHONE RING"></choice>
+      <choice type="string" value="HELICOPTER"></choice>
+      <choice type="string" value="APPLAUSE"></choice>
+      <choice type="string" value="GUNSHOT"></choice>
+    </chooser>
+    <monitor x="8" precision="2" y="656" height="40" fontSize="11" width="164" display="song time">song-time</monitor>
+    <monitor x="180" precision="0" y="656" height="40" fontSize="11" width="166" display="notes">note-count</monitor>
+    <monitor x="360" precision="0" y="360" height="168" fontSize="11" width="640" display="tracks">track-summary</monitor>
+    <note x="360" y="536" backgroundDark="0" fontSize="11" width="640" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
+Play runs until the last note ends, then stops. Play again to restart.
+Each track with notes is one line, in that track's color. A song with one track does not need the track menu.</note>
+  </widgets>
+  <info><![CDATA[
+## WHAT IS IT?
+
+PianorollV2 loads a General MIDI file and plays it as a falling-note piano roll. Colored bars drop onto a keyboard with one key for every MIDI pitch, 0 through 127. A key lights up in the note's color while it sounds. Each track has its own color.
+
+The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. Setup fills the folder menu from the CDN group list. The built-in fallback is fox trot, jazz, ragtime, blues, Joplin, and unclassified. The model uses the sound extension for playback and the midi extension to read the file.
+
+## HOW IT WORKS
+
+The file menu is a chooser. `set-chooser-items` replaces a chooser's choices while the model runs, and `on-chooser` runs a command when a row is picked. Changing the folder refills the file menu from that folder's manifest. There is no list button.
+
+`midi:load` reads a Standard MIDI File on the server. It fetches only `https` URLs on the MIDI host whose path is under `/assets/`, or a resource bundled in the model. Plain `http` is limited to localhost, and a file path is refused, so a model cannot read the server disk or call an internal address. `GONETLOGO_MIDI_ALLOWED_HOSTS` adds hosts for development. The browser does not download the MIDI. Parsing handles format 0 and format 1, running status, tempo changes, note on and note off, program changes, and the sustain pedal (control 64).
+
+Notes come back as `[start-seconds duration pitch velocity track channel]`, sorted by start time. Durations already include the sustain and sostenuto pedals. `midi:note-expression` is `[bend-cents mod level soft]` for each note. `midi:controls` is the later bend, mod-wheel, and loudness changes. `midi:pedals` is each pedal press. `midi:tracks` adds the pedals that track transmits. Channel 9 is the drum kit.
+
+The roll keeps a turtle only for a note that is inside the look-ahead window. The turtle's pen draws a bar whose length is the note's duration and whose width stays about one key. When the note has passed the keyboard, the turtle dies. A long roll with thousands of notes does not create thousands of turtles.
+
+Playback follows the clock. `go` adds the time since the previous tick, scaled by the tempo slider, and schedules the next 0.75 seconds of notes with `sound:play-note-expressive` and `sound:play-drum-later`. The browser starts each note on the audio clock, so a late frame does not bunch them. Channel 9 drums use the same delay as pitched notes. Sustain and sostenuto are already in the note lengths. Pitch bend, the mod wheel, and volume ride along as timed controls. Pausing silences what was scheduled and plays it again from the current song time. Changing tempo, volume, or an instrument does the same.
+
+Loading a song preloads the soundfont banks it uses, including the drum kit, so the first notes are samples rather than the oscillator. Reverb is a hall on the shared output. The switch turns it off (fully dry) and the level slider sets the wet mix. Both are sent with `sound:set-reverb` when they change.
+
+When the file uses the sustain, soft, or sostenuto pedal, the track list marks that track and a narrow strip on the right of the roll lights up. Sustain is green, soft is cyan, and sostenuto is orange. Upcoming pedal spans fall with the notes. A song with no pedals leaves the strip dark.
+
+The tracks monitor names the instrument that will play on each track, one track per line: color, track number, instrument, channel, and note count. A track override wins, then the instrument menu, then the program in the file. Channel 9 stays the drum kit unless you override it. When the instrument you hear is not the one stored in the file, the file's program is shown in parentheses. Tracks with no notes are left out. The monitor updates when you change the instrument menu or a track override. Extra lines scroll inside the monitor.
+
+The track menu lists the tracks that have notes, such as `T1 VIOLIN`. A song with one such track says `(only track)`: the instrument menu is enough, and the per-track menu is not needed. Picking a row in track instrument applies to the track you selected. There is no apply button.
+
+## HOW TO USE IT
+
+Press setup. The file menu fills from the folder you chose, and it fills again when you change folders. Pick a file to load it. Press play. At the end of the roll, play pops back up. Press play again, or pick another file, to start from the beginning.
+
+Play is a forever button. Press it again to stop the loop, or press pause to silence the notes and stop the loop. When the last note ends, play pops back up by itself. The next press, and loading another file, both start from the beginning. Tempo scale speeds the song up or slows it down. Volume scales MIDI velocity. Look ahead is how many seconds of music are visible above the keys, which is also how fast the bars fall. It starts at 5.
+
+The instrument menu changes every track that is still "from file". The track menu is for a song with more than one track that has notes. Pick the track, then pick its instrument. That choice applies at once, and the tracks monitor shows it on its own line. A one-track song labels that track `(only track)`.
+
+The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter. Reverb starts on, at level 30. Turn it off for a dry mix. The three columns to the right of the keyboard are the pedal strip.
+
+The folder menu comes from `assets/midi/manifest.json` (`midi:groups`). The first group is selected at setup. Each group's files come from `assets/midi/<slug>/manifest.json`. If the group list cannot be fetched, the menu is fox trot, jazz, ragtime, blues, Joplin, and unclassified, in that order. A missing file manifest uses a short built-in list for that group. `scripts/upload-midi-manifest.sh` rebuilds one group's file list and refreshes the group menu from the bucket folders, keeping labels already in the menu.
+
+`midi:base` is `GONETLOGO_MIDI_BASE`, or `VITE_MIDI_BASE`, or `https://app.sapienexmachina.si/assets/`. The web UI reads `VITE_MIDI_BASE` the same way it reads `VITE_SOUNDFONT_BASE`.
+
+## NETLOGO FEATURES
+
+The view updates on ticks, so each `go` is one frame. Notes are scheduled from `timer`, so the music stays in time when a frame is late. Bars are turtles created inside the visible window. The keyboard is patches: white keys are white, black keys are black on the upper rows, and a sounding key takes the note's color.
+
+## RELATED MODELS
+
+This file is PianorollV2, a GoNetLogo model under `models/gnl`. The original Pianoroll.nlogox is unchanged. The upstream Models Library in `models/library` is unchanged. Beatbox, in this same folder, is a drum machine on the same sound extension.
+]]></info>
+</model>

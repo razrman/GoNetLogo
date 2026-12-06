@@ -1,6 +1,6 @@
 # Models and MIDI on the CDN
 
-Model files and Pianoroll's folder menu can change without a Docker build or a task deploy. The bytes live in the landing bucket `sapienexmachina-landing-457504029722` (us-west-2) and are served at `https://app.sapienexmachina.si/assets/`. CloudFront's `/assets/*` behavior uses the CachingOptimized policy, which ignores query strings and honors `Cache-Control` between one second and one year. Cache busting is therefore a new object key, not a query parameter.
+Model files and the Pianoroll and PianorollV2 folder menu can change without a Docker build or a task deploy. The bytes live in the landing bucket `sapienexmachina-landing-457504029722` (us-west-2) and are served at `https://app.sapienexmachina.si/assets/`. CloudFront's `/assets/*` behavior uses the CachingOptimized policy, which ignores query strings and honors `Cache-Control` between one second and one year. Cache busting is therefore a new object key, not a query parameter.
 
 S3 is the source of truth for GoNetLogo content: extra models, MIDI files and groups, and the manifests. Git carries the stock NetLogo library in `models/library/` and the copies that are baked into the image. Production uses those image copies only when a CDN fetch fails.
 
@@ -59,7 +59,7 @@ The Reindex models workflow runs only when someone starts it from `main` (Action
 - **Image fallback.** The image also contains the `models/gnl` and `assets` copies from git at build time. Production uses those only when a catalog or file fetch fails. Reindex models does not update them. Changing the fallback is a normal commit and a deploy, which is separate from publishing to the bucket.
 - **Empty catalog.** Reindex refuses to publish when the models prefix is empty, and `--apply-repo` will not empty `models/gnl` in that case.
 
-## Pianoroll folders
+## Pianoroll and PianorollV2 folders
 
 `assets/midi/manifest.json` is the folder menu:
 

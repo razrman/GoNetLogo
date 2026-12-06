@@ -60,7 +60,7 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	}
 	var played bool
 	for _, ev := range vm.SoundsSince(0) {
-		if (ev.Kind == "play-note-later" || ev.Kind == "play-note-expressive") && ev.Note == 60 && ev.Instrument == 0 && ev.Velocity > 0 {
+		if ev.Kind == "play-note-later" && ev.Note == 60 && ev.Instrument == 0 && ev.Velocity > 0 {
 			played = true
 		}
 	}
@@ -320,7 +320,7 @@ func TestPianorollSchedulesAheadWithoutDoubling(t *testing.T) {
 	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
 	t.Setenv("VITE_MIDI_BASE", "")
 	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
-	model := loadModel(t, "gnl/Pianoroll.nlogox")
+	model := loadModel(t, "gnl/PianorollV2.nlogox")
 	vm, err := model.NewVM(1)
 	if err != nil {
 		t.Fatal(err)
@@ -502,7 +502,7 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 	t.Setenv("VITE_MIDI_BASE", "")
 	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
 
-	model := loadModel(t, "gnl/Pianoroll.nlogox")
+	model := loadModel(t, "gnl/PianorollV2.nlogox")
 	v := model.View
 	if v.MinPxcor != -21 || v.MaxPxcor != 110 || v.MinPycor != 0 || v.MaxPycor != 68 || v.PatchSize != 5 || v.W != 660 || v.H != 345 {
 		t.Fatalf("world %+v", v)
