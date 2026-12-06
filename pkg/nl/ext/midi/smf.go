@@ -2,10 +2,18 @@
 //
 // The parser accepts format 0 and format 1. It understands running
 // status, tempo meta events, note on and note off (including note-on
-// with velocity 0), program changes, and the sustain pedal (control 64).
-// Time is seconds from the start of the file. Format 2 and SMPTE
-// division are refused: player-piano rolls and ordinary scores use
-// ticks per quarter note.
+// with velocity 0), program changes, pitch bend, and the channel
+// controllers a piano roll needs: modulation (1), volume (7),
+// expression (11), sustain (64), sostenuto (66), soft (67), and the
+// pitch-bend range RPN (0). Time is seconds from the start of the file.
+// Format 2 and SMPTE division are refused: player-piano rolls and
+// ordinary scores use ticks per quarter note.
+//
+// Sustain and sostenuto change note durations. A key released while
+// the damper is down lasts until the damper comes up. Sostenuto holds
+// only the keys that were already down when it was pressed. Soft,
+// volume, expression, modulation, and pitch bend are recorded on the
+// note and as a timed control list so the client can schedule them.
 package midi
 
 import (
@@ -14,9 +22,15 @@ import (
 	"sort"
 )
 
-// Note is one sounding note. Start and Duration are seconds. Track and
-// Channel are zero-based. Program is the General MIDI program in effect
-// at the attack, 0 through 127. Channel 9 is the drum kit.
+// Note is one sounding note. Start and Duration are seconds. Duration
+// already includes sustain and sostenuto: a note held by a pedal lasts
+// until that pedal releases it. Track and Channel are zero-based.
+// Program is the General MIDI program in effect at the attack, 0 through
+// 127. Channel 9 is the drum kit.
+//
+// Bend is the pitch bend at the attack, in cents. Mod is the mod wheel,
+// 0–127. Level is CC7/100 × CC11/127 (1 at the General MIDI defaults).
+// Soft is 1, or about 0.72 while the soft pedal is down at the attack.
 type Note struct {
 	Start    float64
 	Duration float64
@@ -25,17 +39,23 @@ type Note struct {
 	Track    int
 	Channel  int
 	Program  int
+	Bend     float64
+	Mod      int
+	Level    float64
+	Soft     float64
 }
 
 // Track is one SMF track. Channel is the channel that has the most notes.
 // Program is the program those notes use most often. A track with no
-// notes reports program 0 and channel 0.
+// notes reports program 0 and channel 0. Pedals names the pedals this
+// track itself transmits, in the order sustain, soft, sostenuto.
 type Track struct {
 	Index   int
 	Notes   int
 	Program int
 	Channel int
 	DrumKit bool
+	Pedals  []string
 }
 
 // Channel is one MIDI channel across every track.
@@ -46,6 +66,26 @@ type Channel struct {
 	DrumKit bool
 }
 
+// Control is one channel change after the attack of a song. Kind is
+// "bend" (cents), "mod" (0–127), or "level" (CC7 × CC11, 1 at the defaults).
+type Control struct {
+	Time    float64
+	Channel int
+	Track   int
+	Kind    string
+	Value   float64
+}
+
+// PedalSpan is one press of sustain, soft, or sostenuto. End is the
+// release, or the end of the file when the pedal is still down.
+type PedalSpan struct {
+	Start   float64
+	End     float64
+	Channel int
+	Track   int
+	Kind    string
+}
+
 // Song is a parsed Standard MIDI File, notes sorted by start time.
 type Song struct {
 	Format   int
@@ -53,6 +93,8 @@ type Song struct {
 	Notes    []Note
 	Tracks   []Track
 	Channels []Channel
+	Controls []Control
+	Pedals   []PedalSpan
 }
 
 type rawEvent struct {
@@ -69,6 +111,7 @@ const (
 	kindTempo = iota
 	kindProgram
 	kindControl
+	kindBend
 	kindNoteOff
 	kindNoteOn
 )
@@ -209,6 +252,9 @@ func Parse(data []byte) (*Song, error) {
 			case 0xC0:
 				events = append(events, rawEvent{tick: tick, track: t, seq: seq, kind: kindProgram, ch: ch, a: a})
 				seq++
+			case 0xE0:
+				events = append(events, rawEvent{tick: tick, track: t, seq: seq, kind: kindBend, ch: ch, a: a, b: bb})
+				seq++
 			}
 		}
 		pos = end
@@ -271,19 +317,95 @@ func buildSong(format, ppq, ntrks, endTick int, events []rawEvent) *Song {
 		vel     int
 		track   int
 		program int
-		held    bool
+		bend    float64
+		mod     int
+		level   float64
+		soft    float64
+		// released is a key-up. sustainHold and sostenutoHold keep it sounding.
+		released      bool
+		sustainHold   bool
+		sostenutoHold bool
 	}
 	type chState struct {
-		program int
-		sustain bool
-		on      map[int]*sounding
+		program   int
+		sustain   bool
+		sostenuto bool
+		soft      bool
+		cc7       int
+		cc11      int
+		mod       int
+		bend      int
+		bendSemi  int
+		bendCent  int
+		rpnMSB    int
+		rpnLSB    int
+		on        map[int]*sounding
+		openPedal map[string]*PedalSpan
+		last      map[string]float64
 	}
 	chs := make([]chState, 16)
 	for i := range chs {
-		chs[i].on = map[int]*sounding{}
+		chs[i] = chState{
+			cc7:       100,
+			cc11:      127,
+			bend:      8192,
+			bendSemi:  2,
+			rpnMSB:    127,
+			rpnLSB:    127,
+			on:        map[int]*sounding{},
+			openPedal: map[string]*PedalSpan{},
+			last:      map[string]float64{"bend": 0, "mod": 0, "level": 1},
+		}
 	}
 	var notes []Note
-	endNote := func(ch, pitch int, when float64) {
+	var controls []Control
+	var pedals []PedalSpan
+	trackPedal := make([]map[string]bool, ntrks)
+	for i := range trackPedal {
+		trackPedal[i] = map[string]bool{}
+	}
+	markPedal := func(track int, kind string) {
+		if track >= 0 && track < len(trackPedal) {
+			trackPedal[track][kind] = true
+		}
+	}
+	bendCents := func(st *chState) float64 {
+		return float64(st.bend-8192) / 8192.0 * float64(st.bendSemi*100+st.bendCent)
+	}
+	channelLevel := func(st *chState) float64 {
+		return float64(st.cc7) / 100.0 * float64(st.cc11) / 127.0
+	}
+	softFactor := func(st *chState) float64 {
+		if st.soft {
+			return 0.72
+		}
+		return 1
+	}
+	emit := func(st *chState, ch, track int, kind string, value, when float64) {
+		if prev, ok := st.last[kind]; ok && prev == value {
+			return
+		}
+		st.last[kind] = value
+		controls = append(controls, Control{Time: when, Channel: ch, Track: track, Kind: kind, Value: value})
+	}
+	pedalDown := func(st *chState, ch, track int, kind string, down bool, when float64) {
+		markPedal(track, kind)
+		open := st.openPedal[kind]
+		if down && open == nil {
+			st.openPedal[kind] = &PedalSpan{Start: when, Channel: ch, Track: track, Kind: kind}
+			return
+		}
+		if !down && open != nil {
+			open.End = when
+			if open.End < open.Start {
+				open.End = open.Start
+			}
+			pedals = append(pedals, *open)
+			delete(st.openPedal, kind)
+		}
+	}
+	var endNote func(ch, pitch int, when float64)
+	endNote = func(ch, pitch int, when float64) {
 		s := chs[ch].on[pitch]
 		if s == nil {
 			return
@@ -298,6 +420,10 @@ func buildSong(format, ppq, ntrks, endTick int, events []rawEvent) *Song {
 				Track:    s.track,
 				Channel:  ch,
 				Program:  s.program,
+				Bend:     s.bend,
+				Mod:      s.mod,
+				Level:    s.level,
+				Soft:     s.soft,
 			})
 		}
 		delete(chs[ch].on, pitch)
@@ -313,26 +439,90 @@ func buildSong(format, ppq, ntrks, endTick int, events []rawEvent) *Song {
 			if e.a >= 0 && e.a <= 127 {
 				st.program = e.a
 			}
-		case kindControl:
-			if e.a != 64 {
-				continue
+		case kindBend:
+			st.bend = e.a + e.b*128
+			if st.bend < 0 {
+				st.bend = 0
 			}
-			down := e.b >= 64
-			if st.sustain && !down {
-				for pitch, s := range st.on {
-					if s.held {
-						endNote(e.ch, pitch, when)
+			if st.bend > 16383 {
+				st.bend = 16383
+			}
+			emit(st, e.ch, e.track, "bend", bendCents(st), when)
+		case kindControl:
+			switch e.a {
+			case 1:
+				st.mod = clamp7(e.b)
+				emit(st, e.ch, e.track, "mod", float64(st.mod), when)
+			case 7:
+				st.cc7 = clamp7(e.b)
+				emit(st, e.ch, e.track, "level", channelLevel(st), when)
+			case 11:
+				st.cc11 = clamp7(e.b)
+				emit(st, e.ch, e.track, "level", channelLevel(st), when)
+			case 64:
+				down := e.b >= 64
+				pedalDown(st, e.ch, e.track, "sustain", down, when)
+				if st.sustain && !down {
+					for pitch, s := range st.on {
+						if s.sustainHold {
+							s.sustainHold = false
+							if s.released && !s.sostenutoHold {
+								endNote(e.ch, pitch, when)
+							}
+						}
 					}
 				}
+				st.sustain = down
+			case 66:
+				down := e.b >= 64
+				pedalDown(st, e.ch, e.track, "sostenuto", down, when)
+				if !st.sostenuto && down {
+					for _, s := range st.on {
+						if !s.released {
+							s.sostenutoHold = true
+						}
+					}
+				}
+				if st.sostenuto && !down {
+					for pitch, s := range st.on {
+						if s.sostenutoHold {
+							s.sostenutoHold = false
+							if s.released && !s.sustainHold {
+								endNote(e.ch, pitch, when)
+							}
+						}
+					}
+				}
+				st.sostenuto = down
+			case 67:
+				down := e.b >= 64
+				pedalDown(st, e.ch, e.track, "soft", down, when)
+				st.soft = down
+			case 100:
+				st.rpnLSB = clamp7(e.b)
+			case 101:
+				st.rpnMSB = clamp7(e.b)
+			case 6:
+				if st.rpnMSB == 0 && st.rpnLSB == 0 {
+					st.bendSemi = clamp7(e.b)
+					emit(st, e.ch, e.track, "bend", bendCents(st), when)
+				}
+			case 38:
+				if st.rpnMSB == 0 && st.rpnLSB == 0 {
+					st.bendCent = clamp7(e.b)
+					emit(st, e.ch, e.track, "bend", bendCents(st), when)
+				}
 			}
-			st.sustain = down
 		case kindNoteOff:
 			s := st.on[e.a]
 			if s == nil {
 				continue
 			}
+			s.released = true
 			if st.sustain {
-				s.held = true
+				s.sustainHold = true
+			}
+			if s.sustainHold || s.sostenutoHold {
 				continue
 			}
 			endNote(e.ch, e.a, when)
@@ -345,6 +535,10 @@ func buildSong(format, ppq, ntrks, endTick int, events []rawEvent) *Song {
 				vel:     e.b,
 				track:   e.track,
 				program: st.program,
+				bend:    bendCents(st),
+				mod:     st.mod,
+				level:   channelLevel(st),
+				soft:    softFactor(st),
 			}
 		}
 	}
@@ -353,9 +547,25 @@ func buildSong(format, ppq, ntrks, endTick int, events []rawEvent) *Song {
 		for pitch := range chs[ch].on {
 			endNote(ch, pitch, endSec)
 		}
+		for _, open := range chs[ch].openPedal {
+			if open == nil {
+				continue
+			}
+			open.End = endSec
+			if open.End < open.Start {
+				open.End = open.Start
+			}
+			pedals = append(pedals, *open)
+		}
 	}
 	sortNotes(notes)
-	song := &Song{Format: format, PPQ: ppq, Notes: notes, Tracks: make([]Track, ntrks)}
+	sort.SliceStable(pedals, func(i, j int) bool {
+		if pedals[i].Start != pedals[j].Start {
+			return pedals[i].Start < pedals[j].Start
+		}
+		return pedals[i].Kind < pedals[j].Kind
+	})
+	song := &Song{Format: format, PPQ: ppq, Notes: notes, Tracks: make([]Track, ntrks), Controls: controls, Pedals: pedals}
 	for i := range song.Tracks {
 		song.Tracks[i].Index = i
 	}
@@ -391,6 +601,7 @@ func buildSong(format, ppq, ntrks, endTick int, events []rawEvent) *Song {
 		song.Tracks[i].Channel = bestCh
 		song.Tracks[i].Program = bestProg
 		song.Tracks[i].DrumKit = bestN > 0 && bestCh == 9
+		song.Tracks[i].Pedals = pedalNames(trackPedal[i])
 	}
 	for ch := 0; ch < 16; ch++ {
 		if chNotes[ch] == 0 {
@@ -428,6 +639,59 @@ func eventLess(a, b rawEvent) bool {
 		return a.kind < b.kind
 	}
 	return a.seq < b.seq
+}
+
+func clamp7(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > 127 {
+		return 127
+	}
+	return n
+}
+
+func pedalNames(flags map[string]bool) []string {
+	var names []string
+	for _, kind := range []string{"sustain", "soft", "sostenuto"} {
+		if flags[kind] {
+			names = append(names, kind)
+		}
+	}
+	return names
+}
+
+// ExpressionAt is the bend in cents, mod wheel, channel level, and soft
+// factor in effect on channel ch at time t. Soft is about 0.72 while the
+// soft pedal is down and 1 otherwise.
+func (s *Song) ExpressionAt(t float64, ch int) (bend float64, mod int, level, soft float64) {
+	level = 1
+	soft = 1
+	if s == nil {
+		return 0, 0, 1, 1
+	}
+	for _, c := range s.Controls {
+		if c.Time > t {
+			break
+		}
+		if c.Channel != ch {
+			continue
+		}
+		switch c.Kind {
+		case "bend":
+			bend = c.Value
+		case "mod":
+			mod = int(c.Value)
+		case "level":
+			level = c.Value
+		}
+	}
+	for _, p := range s.Pedals {
+		if p.Channel == ch && p.Kind == "soft" && p.Start <= t && t < p.End {
+			soft = 0.72
+		}
+	}
+	return bend, mod, level, soft
 }
 
 func sortNotes(notes []Note) {

@@ -14,8 +14,12 @@ func init() {
 			{Name: "song?", Argc: 1, Kind: ext.Reporter, Run: isSong},
 			{Name: "notes", Argc: 1, Kind: ext.Reporter, Run: notes},
 			{Name: "note-programs", Argc: 1, Kind: ext.Reporter, Run: notePrograms},
+			{Name: "note-expression", Argc: 1, Kind: ext.Reporter, Run: noteExpression},
 			{Name: "tracks", Argc: 1, Kind: ext.Reporter, Run: tracks},
 			{Name: "channels", Argc: 1, Kind: ext.Reporter, Run: channels},
+			{Name: "controls", Argc: 1, Kind: ext.Reporter, Run: controls},
+			{Name: "pedals", Argc: 1, Kind: ext.Reporter, Run: pedals},
+			{Name: "at", Argc: 3, Kind: ext.Reporter, Run: expressionAt},
 			{Name: "files", Argc: 1, Kind: ext.Reporter, Run: files},
 			{Name: "groups", Kind: ext.Reporter, Run: groups},
 			{Name: "base", Kind: ext.Reporter, Run: base},
@@ -69,6 +73,26 @@ func notes(ctx ext.Context, args []any) (any, error) {
 	return ctx.List(items), nil
 }
 
+// noteExpression is one [bend-cents mod level soft] per note, parallel
+// to midi:notes. level is 1 at the General MIDI volume and expression
+// defaults. soft is about 0.72 while the soft pedal is down at the attack.
+func noteExpression(ctx ext.Context, args []any) (any, error) {
+	song, err := needSong(ctx, args[0], "midi:note-expression")
+	if err != nil {
+		return nil, err
+	}
+	items := make([]any, len(song.Notes))
+	for i, n := range song.Notes {
+		items[i] = ctx.List([]any{
+			ctx.Number(n.Bend),
+			ctx.Number(float64(n.Mod)),
+			ctx.Number(n.Level),
+			ctx.Number(n.Soft),
+		})
+	}
+	return ctx.List(items), nil
+}
+
 func notePrograms(ctx ext.Context, args []any) (any, error) {
 	song, err := needSong(ctx, args[0], "midi:note-programs")
 	if err != nil {
@@ -88,11 +112,16 @@ func tracks(ctx ext.Context, args []any) (any, error) {
 	}
 	items := make([]any, len(song.Tracks))
 	for i, t := range song.Tracks {
+		pedalItems := make([]any, len(t.Pedals))
+		for j, name := range t.Pedals {
+			pedalItems[j] = ctx.String(name)
+		}
 		items[i] = ctx.List([]any{
 			ctx.Number(float64(t.Index)),
 			ctx.Number(float64(t.Notes)),
 			ctx.String(trackName(t)),
 			ctx.Number(float64(t.Channel)),
+			ctx.List(pedalItems),
 		})
 	}
 	return ctx.List(items), nil
@@ -116,6 +145,75 @@ func channels(ctx ext.Context, args []any) (any, error) {
 		})
 	}
 	return ctx.List(items), nil
+}
+
+// controls is the timed channel list: [time channel kind value].
+// kind is "bend" (cents), "mod" (0–127), or "level" (CC7 × CC11).
+func controls(ctx ext.Context, args []any) (any, error) {
+	song, err := needSong(ctx, args[0], "midi:controls")
+	if err != nil {
+		return nil, err
+	}
+	items := make([]any, len(song.Controls))
+	for i, c := range song.Controls {
+		items[i] = ctx.List([]any{
+			ctx.Number(c.Time),
+			ctx.Number(float64(c.Channel)),
+			ctx.String(c.Kind),
+			ctx.Number(c.Value),
+		})
+	}
+	return ctx.List(items), nil
+}
+
+// pedals is one [start end kind track channel] per pedal press.
+// kind is "sustain", "soft", or "sostenuto".
+func pedals(ctx ext.Context, args []any) (any, error) {
+	song, err := needSong(ctx, args[0], "midi:pedals")
+	if err != nil {
+		return nil, err
+	}
+	items := make([]any, len(song.Pedals))
+	for i, p := range song.Pedals {
+		items[i] = ctx.List([]any{
+			ctx.Number(p.Start),
+			ctx.Number(p.End),
+			ctx.String(p.Kind),
+			ctx.Number(float64(p.Track)),
+			ctx.Number(float64(p.Channel)),
+		})
+	}
+	return ctx.List(items), nil
+}
+
+// expressionAt reports [bend mod level soft] on a channel at a song time.
+func expressionAt(ctx ext.Context, args []any) (any, error) {
+	song, err := needSong(ctx, args[0], "midi:at")
+	if err != nil {
+		return nil, err
+	}
+	t, ok := ctx.AsNumber(args[1])
+	if !ok {
+		return nil, fmt.Errorf("midi:at expected a time in seconds, got %s", ctx.TypeName(args[1]))
+	}
+	ch, ok := ctx.AsNumber(args[2])
+	if !ok {
+		return nil, fmt.Errorf("midi:at expected a channel, got %s", ctx.TypeName(args[2]))
+	}
+	channel := int(ch)
+	if channel < 0 {
+		channel = 0
+	}
+	if channel > 15 {
+		channel = 15
+	}
+	bend, mod, level, soft := song.ExpressionAt(t, channel)
+	return ctx.List([]any{
+		ctx.Number(bend),
+		ctx.Number(float64(mod)),
+		ctx.Number(level),
+		ctx.Number(soft),
+	}), nil
 }
 
 func trackName(t Track) string {

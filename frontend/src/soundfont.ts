@@ -149,6 +149,28 @@ export function soundfontBase(): string {
   return base.endsWith('/') ? base : `${base}/`
 }
 
+// SampleMods is the SoundFont envelope and LFO for one zone.
+// Times are seconds, depths are cents, sustain is linear gain 0–1.
+// Absent on a version-1 bank; the player then uses a family default.
+export type SampleMods = {
+  vibDepth: number
+  vibFreq: number
+  vibDelay: number
+  modDepth: number
+  modFreq: number
+  modDelay: number
+  modEnvPitch: number
+  modEnvAttack: number
+  modEnvDecay: number
+  modEnvSustain: number
+  modEnvRelease: number
+  attack: number
+  hold: number
+  decay: number
+  sustain: number
+  release: number
+}
+
 export type SampleRegion = {
   lo: number
   hi: number
@@ -160,6 +182,20 @@ export type SampleRegion = {
   loopEnd: number | null
   audio: Uint8Array
   buffer?: AudioBuffer
+  mods?: SampleMods
+}
+
+// NoteSched is when a note should sound on the audio clock.
+// clock() is the audio time at the moment a late sample arrives, so a
+// note that has already started is not swapped from synth to sample.
+export type NoteSched = {
+  when?: number
+  until?: number
+  detune?: number
+  mod?: number
+  gain?: number
+  channel?: number
+  clock?: () => number
 }
 
 export type SampleBank = {
@@ -177,12 +213,14 @@ export type SampleLibrary = {
 
 export type SampleOutputDeps = {
   synth: {
-    startNote(instrument: number, note: number, velocity: number): () => void
-    playDrum(drum: number, velocity: number): void
+    startNote(instrument: number, note: number, velocity: number, sched?: NoteSched): () => void
+    playDrum(drum: number, velocity: number, when?: number, gain?: number): () => void
+    preloadInstrument?(program: number): void
+    preloadDrums?(): void
   }
   library: SampleLibrary
-  startSample(bank: SampleBank, note: number, velocity: number): () => void
-  playDrumSample(bank: SampleBank, drum: number, velocity: number): void
+  startSample(bank: SampleBank, program: number, note: number, velocity: number, sched?: NoteSched): () => void
+  playDrumSample(bank: SampleBank, drum: number, velocity: number, when?: number, gain?: number): () => void
 }
 
 // midi7 truncates toward zero and clamps to a MIDI byte, matching the
@@ -253,7 +291,9 @@ export function parseSoundfont(bytes: Uint8Array): SampleBank | null {
   if (bytes[0] !== 0x47 || bytes[1] !== 0x4e || bytes[2] !== 0x4d || bytes[3] !== 0x53) return null
   if (bytes[4] !== 1) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const version = bytes[4]
   const kind = bytes[5]
+  const regionBytes = version >= 2 ? 46 : 14
   let pos = 6
   const sampleCount = view.getUint16(pos, true)
   pos += 2
@@ -271,7 +311,7 @@ export function parseSoundfont(bytes: Uint8Array): SampleBank | null {
   pos += 2
   const regions: SampleRegion[] = []
   for (let i = 0; i < regionCount; i++) {
-    if (pos + 14 > bytes.length) return null
+    if (pos + regionBytes > bytes.length) return null
     const lo = bytes[pos]
     const hi = bytes[pos + 1]
     const root = bytes[pos + 2]
@@ -284,7 +324,7 @@ export function parseSoundfont(bytes: Uint8Array): SampleBank | null {
     pos += 14
     if (sample >= samples.length) return null
     const looped = loop0 !== 0xffff && loop1 !== 0xffff && loop1 > loop0
-    regions.push({
+    const zone: SampleRegion = {
       lo,
       hi,
       root,
@@ -294,7 +334,32 @@ export function parseSoundfont(bytes: Uint8Array): SampleBank | null {
       loopStart: looped ? loop0 / 10000 : null,
       loopEnd: looped ? loop1 / 10000 : null,
       audio: samples[sample],
-    })
+    }
+    if (version >= 2) {
+      const base = pos
+      pos += 32
+      const sec = (n: number) => Math.max(0, n) / 1000
+      const unit = (n: number) => Math.min(1, Math.max(0, n / 1000))
+      zone.mods = {
+        vibDepth: view.getInt16(base, true),
+        vibFreq: Math.max(0, view.getInt16(base + 2, true)) / 100,
+        vibDelay: sec(view.getInt16(base + 4, true)),
+        modDepth: view.getInt16(base + 6, true),
+        modFreq: Math.max(0, view.getInt16(base + 8, true)) / 100,
+        modDelay: sec(view.getInt16(base + 10, true)),
+        modEnvPitch: view.getInt16(base + 12, true),
+        attack: sec(view.getInt16(base + 14, true)),
+        hold: sec(view.getInt16(base + 16, true)),
+        decay: sec(view.getInt16(base + 18, true)),
+        sustain: unit(view.getInt16(base + 20, true)),
+        release: sec(view.getInt16(base + 22, true)),
+        modEnvAttack: sec(view.getInt16(base + 24, true)),
+        modEnvDecay: sec(view.getInt16(base + 26, true)),
+        modEnvSustain: unit(view.getInt16(base + 28, true)),
+        modEnvRelease: sec(view.getInt16(base + 30, true)),
+      }
+    }
+    regions.push(zone)
   }
   return { kind, regions }
 }
@@ -401,24 +466,27 @@ export function createSampleOutput(deps: SampleOutputDeps): SampleOutputDeps['sy
   }
 
   return {
-    startNote(instrument, note, velocity) {
+    startNote(instrument, note, velocity, sched) {
       const program = midi7(instrument)
       const key = midi7(note)
       const vel = midi7(velocity)
       const ready = deps.library.readyInstrument(program)
       if (ready) {
-        if (regionFor(ready.regions, key)) return deps.startSample(ready, key, vel)
-        return deps.synth.startNote(program, key, vel)
+        if (regionFor(ready.regions, key)) return deps.startSample(ready, program, key, vel, sched)
+        return deps.synth.startNote(program, key, vel, sched)
       }
-      if (ready === null) return deps.synth.startNote(program, key, vel)
+      if (ready === null) return deps.synth.startNote(program, key, vel, sched)
       let generation = 0
-      let stopCurrent = deps.synth.startNote(program, key, vel)
+      let stopCurrent = deps.synth.startNote(program, key, vel, sched)
       const mine = generation
       void loadInstrument(program).then((bank) => {
         if (generation !== mine || !bank || !regionFor(bank.regions, key)) return
+        // A note that has already begun stays on the synth. Swapping
+        // mid-note is the click the preload path is there to avoid.
+        if (sched?.when != null && sched.clock && sched.clock() >= sched.when) return
         let next = stopCurrent
         try {
-          next = deps.startSample(bank, key, vel)
+          next = deps.startSample(bank, program, key, vel, sched)
         } catch {
           return
         }
@@ -432,18 +500,173 @@ export function createSampleOutput(deps: SampleOutputDeps): SampleOutputDeps['sy
         stopCurrent = () => {}
       }
     },
-    playDrum(drum, velocity) {
+    playDrum(drum, velocity, when, gain) {
       const key = midi7(drum)
       const vel = midi7(velocity)
       const ready = deps.library.readyDrums()
       if (ready) {
-        if (regionFor(ready.regions, key, false)) deps.playDrumSample(ready, key, vel)
-        else deps.synth.playDrum(key, vel)
-        return
+        if (regionFor(ready.regions, key, false)) return deps.playDrumSample(ready, key, vel, when, gain)
+        return deps.synth.playDrum(key, vel, when, gain)
       }
-      deps.synth.playDrum(key, vel)
-      if (ready === null) return
+      const stop = deps.synth.playDrum(key, vel, when, gain)
+      if (ready === null) return stop
+      void loadDrums()
+      return stop
+    },
+    preloadInstrument(program: number) {
+      const ready = deps.library.readyInstrument(midi7(program))
+      if (ready !== undefined) return
+      void loadInstrument(midi7(program))
+    },
+    preloadDrums() {
+      if (deps.library.readyDrums() !== undefined) return
       void loadDrums()
     },
+  }
+}
+
+export type DecayClass = 'piano' | 'ring' | 'sustained'
+
+// decayClass splits General MIDI into damper pianos, undamped ringing
+// instruments, and everything else. Piano key-up is a short damper.
+// Harp, bells, and plucked strings ring.
+export function decayClass(program: number): DecayClass {
+  const p = midi7(program)
+  if (p <= 7) return 'piano'
+  if ((p >= 8 && p <= 15) || (p >= 24 && p <= 31) || p === 45 || p === 46 || p === 47 || p === 114) return 'ring'
+  return 'sustained'
+}
+
+function ringRelease(program: number): number {
+  if (program === 8 || program === 9 || program === 10 || program === 14) return 1.6
+  if (program === 11 || program === 12 || program === 13) return 1.1
+  if (program === 15) return 0.8
+  if (program === 46) return 1.5
+  if (program === 47) return 1.3
+  if (program === 114) return 0.9
+  if (program >= 24 && program <= 31) return 0.85
+  if (program === 45) return 0.6
+  return 1
+}
+
+function wantsDefaultVibrato(program: number): boolean {
+  if (program < 40 || program === 45 || program === 46 || program === 47 || program === 55) return false
+  if (program >= 112) return false
+  if (program === 105 || program === 106 || program === 107 || program === 108) return false
+  return program <= 111
+}
+
+function defaultVibrato(program: number): { depth: number; freq: number; delay: number; mod: number } {
+  if (program >= 40 && program <= 51) return { depth: 20, freq: 5.2, delay: 0.22, mod: 24 }
+  if (program >= 52 && program <= 54) return { depth: 16, freq: 5, delay: 0.28, mod: 18 }
+  if (program >= 56 && program <= 63) return { depth: 12, freq: 4.6, delay: 0.25, mod: 20 }
+  if (program >= 64 && program <= 79) return { depth: 18, freq: 5.1, delay: 0.16, mod: 22 }
+  if (program >= 80 && program <= 87) return { depth: 15, freq: 5.4, delay: 0.12, mod: 28 }
+  if (program >= 88 && program <= 95) return { depth: 14, freq: 4.4, delay: 0.35, mod: 16 }
+  return { depth: 12, freq: 5, delay: 0.2, mod: 16 }
+}
+
+export type Performance = {
+  attack: number
+  hold: number
+  decay: number
+  sustain: number
+  release: number
+  playOut: boolean
+  vibDepth: number
+  vibFreq: number
+  vibDelay: number
+  modDepth: number
+  modFreq: number
+  modDelay: number
+  modEnvPitch: number
+  modEnvAttack: number
+  modEnvDecay: number
+  modEnvSustain: number
+  modEnvRelease: number
+}
+
+const MIN_RELEASE = 0.05
+
+// performanceFor is the envelope and vibrato actually used for a note.
+// A SoundFont release shorter than 20ms is the unset default, not a real tail.
+// Piano key-up stays inside about a quarter second unless the font's own
+// release is already shorter than 0.3s. Unlooped ringing instruments play
+// the sample out instead of stopping at the key-up.
+export function performanceFor(program: number, mods: SampleMods | undefined, looped: boolean): Performance {
+  const p = midi7(program)
+  const kind = decayClass(p)
+  const sf2Release = mods && mods.release >= 0.02 ? mods.release : null
+  let release = MIN_RELEASE
+  let playOut = false
+  if (kind === 'piano') {
+    release = sf2Release != null && sf2Release < 0.3 ? Math.max(0.03, sf2Release) : 0.18
+  } else if (kind === 'ring') {
+    release = sf2Release != null ? Math.max(MIN_RELEASE, sf2Release) : ringRelease(p)
+    playOut = !looped
+  } else {
+    release = sf2Release != null ? Math.max(MIN_RELEASE, sf2Release) : Math.max(MIN_RELEASE, 0.08)
+  }
+  const envGiven = !!mods && (mods.attack >= 0.02 || mods.decay >= 0.02 || (mods.sustain < 0.98 && mods.release >= 0.02))
+  let attack = 0.008
+  let hold = 0
+  let decay = 0
+  let sustain = 1
+  if (mods && envGiven) {
+    attack = Math.max(0.003, mods.attack)
+    hold = mods.hold
+    decay = mods.decay
+    sustain = mods.sustain
+  } else if (kind === 'piano' && looped) {
+    attack = 0.004
+    decay = 2.2
+    sustain = 0.35
+  } else if (kind === 'ring' && looped) {
+    attack = 0.004
+    decay = 1.4
+    sustain = 0.25
+  } else {
+    attack = 0.005
+  }
+  let vibDepth = 0
+  let vibFreq = 5
+  let vibDelay = 0.2
+  let modDepth = 0
+  let modFreq = 5
+  let modDelay = 0.05
+  if (mods && Math.abs(mods.vibDepth) > 0.5) {
+    vibDepth = mods.vibDepth
+    if (mods.vibFreq > 0.2) vibFreq = mods.vibFreq
+    vibDelay = mods.vibDelay
+  } else if (wantsDefaultVibrato(p) && kind !== 'piano') {
+    const d = defaultVibrato(p)
+    vibDepth = d.depth
+    vibFreq = d.freq
+    vibDelay = d.delay
+    modDepth = d.mod
+  }
+  if (mods && Math.abs(mods.modDepth) > 0.5) {
+    modDepth = mods.modDepth
+    if (mods.modFreq > 0.2) modFreq = mods.modFreq
+    modDelay = mods.modDelay
+  }
+  return {
+    attack,
+    hold,
+    decay,
+    sustain,
+    release,
+    playOut,
+    vibDepth,
+    vibFreq,
+    vibDelay,
+    modDepth,
+    modFreq,
+    modDelay,
+    modEnvPitch: mods?.modEnvPitch ?? 0,
+    modEnvAttack: mods?.modEnvAttack ?? 0,
+    modEnvDecay: mods?.modEnvDecay ?? 0,
+    modEnvSustain: mods?.modEnvSustain ?? 1,
+    modEnvRelease: mods?.modEnvRelease ?? 0,
   }
 }

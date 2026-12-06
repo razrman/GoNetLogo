@@ -1,6 +1,9 @@
 package session
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestSwitchingModelsAndClosingStopsMusic(t *testing.T) {
 	s := newSession()
@@ -31,6 +34,64 @@ func TestSwitchingModelsAndClosingStopsMusic(t *testing.T) {
 	closed, _ := s.SoundEventsSince(seq)
 	if len(closed) != 1 || closed[0].Kind != "stop-music" {
 		t.Fatalf("closing the session: %+v", closed)
+	}
+}
+
+func TestSoundPublishesBetweenFrames(t *testing.T) {
+	s := newSession()
+	t.Cleanup(s.Close)
+	wake, cancel := s.Subscribe()
+	defer cancel()
+	if err := s.LoadModelSource("a.nlogox", soundModel(false)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("load did not wake")
+	}
+	s.mu.Lock()
+	s.pub.Produce(1)
+	now := time.Now()
+	if !s.pub.Publish(now, time.Second) {
+		s.mu.Unlock()
+		t.Fatal("visual publish refused")
+	}
+	s.noteSoundBroadcastLocked()
+	s.mu.Unlock()
+	select {
+	case <-wake:
+	default:
+	}
+	s.mu.Lock()
+	s.vm.DoLocked(func() { s.vm.StopMusic() })
+	s.publishDueLocked(now.Add(time.Millisecond))
+	s.mu.Unlock()
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("a sound event waited for the frame cap")
+	}
+}
+
+func TestReverbIsReplayedForAFreshSubscriber(t *testing.T) {
+	s := newSession()
+	t.Cleanup(s.Close)
+	if err := s.LoadModelSource("a.nlogox", soundModel(false)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunCommand("sound:set-reverb true 40"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunCommand("repeat 4200 [ sound:play-drum 38 10 ]"); err != nil {
+		t.Fatal(err)
+	}
+	events, _ := s.SoundEventsSince(0)
+	if len(events) == 0 || events[len(events)-1].Kind != "set-reverb" || events[len(events)-1].Note != 1 || events[len(events)-1].Velocity != 40 {
+		t.Fatalf("fresh cursor tail %+v (len %d)", events[len(events)-1], len(events))
+	}
+	if len(events) > 4096+2 {
+		t.Fatalf("buffer kept %d events", len(events))
 	}
 }
 

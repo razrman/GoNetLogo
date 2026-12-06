@@ -416,22 +416,33 @@ type Frame {
 """One MIDI event from the sound extension."""
 type SoundEvent {
   """
-  play-note, play-note-later, start-note, stop-note, stop-instrument,
-  stop-music, or play-drum. File playback is not sent to the browser.
+  play-note, play-note-later, play-note-expressive, start-note, stop-note,
+  stop-instrument, stop-music, play-drum, play-drum-later, preload, control,
+  or set-reverb. File playback is not sent to the browser.
   """
   kind: String!
-  """General MIDI program, 0-127. 0 when this event has no instrument."""
+  """General MIDI program, 0-127. 0 when this event has no instrument. A control event stores the controller number here (128 is pitch bend)."""
   instrument: Int!
-  """MIDI key, 0-127. 0 when this event has no note."""
+  """MIDI key, 0-127. 0 when this event has no note. set-reverb uses 1 for on and 0 for off."""
   note: Int!
-  """0-127. 0 when this event has no velocity."""
+  """0-127. 0 when this event has no velocity. set-reverb stores the level, 0-100."""
   velocity: Int!
   """Seconds. 0 when the note is held until stop-note."""
   duration: Float!
-  """Seconds to wait before play-note-later. 0 plays immediately."""
+  """Seconds to wait before a delayed note or control. 0 plays immediately."""
   delay: Float!
-  """General MIDI percussion note. 0 when this event is not a drum."""
+  """General MIDI percussion note. 0 when this event is not a drum. preload uses -1 for the drum kit."""
   drum: Int!
+  """Seconds on the server sound clock when the event was emitted. The client adds delay and maps that instant onto the audio clock."""
+  at: Float!
+  """MIDI channel 0-15. 0 when the event is not aimed at a channel."""
+  channel: Int!
+  """Pitch offset in cents for a note. A control event stores its value here."""
+  detune: Float!
+  """Mod wheel 0-127 at note-on. 0 when unused."""
+  mod: Float!
+  """Loudness at note-on. 1 is unity. 0 is silent."""
+  gain: Float!
 }
 
 """One turtle or patch the inspector is showing."""

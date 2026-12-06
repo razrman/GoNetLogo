@@ -60,7 +60,7 @@ func TestPianorollModelRunsFixture(t *testing.T) {
 	}
 	var played bool
 	for _, ev := range vm.SoundsSince(0) {
-		if ev.Kind == "play-note-later" && ev.Note == 60 && ev.Instrument == 0 && ev.Velocity > 0 {
+		if (ev.Kind == "play-note-later" || ev.Kind == "play-note-expressive") && ev.Note == 60 && ev.Instrument == 0 && ev.Velocity > 0 {
 			played = true
 		}
 	}
@@ -290,6 +290,112 @@ func TestPianorollFolderSwitch(t *testing.T) {
 	}
 }
 
+func TestPianorollSchedulesAheadWithoutDoubling(t *testing.T) {
+	// 120 bpm. Notes at 0, 0.4s, and 2s. A drum on channel 9 at 0.5s.
+	// Sustain on this track should mark the summary.
+	body := midiFile(0, 480, midiTrack(
+		midiEv{0, []byte{0xB0, 64, 127}},
+		midiEv{0, []byte{0x90, 60, 100}},
+		midiEv{192, []byte{0x80, 60, 0}},
+		midiEv{0, []byte{0x90, 64, 90}},
+		midiEv{192, []byte{0x80, 64, 0}},
+		midiEv{0, []byte{0x99, 38, 110}},
+		midiEv{48, []byte{0x89, 38, 0}},
+		midiEv{720, []byte{0x90, 67, 80}},
+		midiEv{480, []byte{0x80, 67, 0}},
+		midiEv{0, []byte{0xB0, 64, 0}},
+		midiEv{0, []byte{0xFF, 0x2F, 0x00}},
+	))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/midi/foxtrot/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["ahead.mid"]}`))
+		case "/assets/midi/foxtrot/ahead.mid":
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+	model := loadModel(t, "gnl/Pianoroll.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatalf("setup: %v\n%s", err, vm.Output())
+	}
+	var reverb bool
+	for _, ev := range vm.SoundsSince(0) {
+		if ev.Kind == "set-reverb" && ev.Note == 1 && ev.Velocity == 30 {
+			reverb = true
+		}
+	}
+	if !reverb {
+		t.Fatalf("setup did not arm reverb: %+v", vm.SoundsSince(0))
+	}
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/ahead.mid")); err != nil {
+		t.Fatalf("load: %v\n%s", err, vm.Output())
+	}
+	var preloaded, drums bool
+	for _, ev := range vm.SoundsSince(0) {
+		if ev.Kind == "preload" && ev.Instrument == 0 {
+			preloaded = true
+		}
+		if ev.Kind == "preload" && ev.Drum == -1 {
+			drums = true
+		}
+	}
+	if !preloaded || !drums {
+		t.Fatal("song did not preload piano and drums")
+	}
+	summary := strings.TrimSpace(mustEval(t, vm, "track-summary"))
+	if !strings.Contains(summary, "[sustain]") {
+		t.Fatalf("track summary missing pedal marker: %q", summary)
+	}
+	menu := vm.ChooserOverlays()["edit-track"].Items
+	if len(menu) != 1 || !strings.Contains(menu[0], "[sustain]") {
+		t.Fatalf("track menu %+v", menu)
+	}
+	seq := vm.SoundSeq()
+	if _, err := vm.Call("go"); err != nil {
+		t.Fatalf("go: %v\n%s", err, vm.Output())
+	}
+	var early, late, drumDelay float64
+	var sawDrum bool
+	for _, ev := range vm.SoundsSince(seq) {
+		switch ev.Kind {
+		case "play-note-expressive":
+			if ev.Note == 67 {
+				late++
+			} else {
+				early++
+			}
+		case "play-drum-later":
+			sawDrum = true
+			drumDelay = ev.Delay
+		}
+	}
+	if early < 2 || late != 0 {
+		t.Fatalf("horizon early %v late %v events %+v", early, late, vm.SoundsSince(seq))
+	}
+	if !sawDrum || drumDelay < 0.2 {
+		t.Fatalf("drum delay %v", drumDelay)
+	}
+	seq = vm.SoundSeq()
+	if _, err := vm.Call("go"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range vm.SoundsSince(seq) {
+		if ev.Kind == "play-note-expressive" && (ev.Note == 60 || ev.Note == 64) {
+			t.Fatalf("note emitted twice: %+v", ev)
+		}
+	}
+}
+
 func TestPianorollStopsAtEnd(t *testing.T) {
 	body := midiFile(0, 480, midiTrack(
 		midiEv{0, []byte{0x90, 60, 80}},
@@ -398,7 +504,7 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 
 	model := loadModel(t, "gnl/Pianoroll.nlogox")
 	v := model.View
-	if v.MinPxcor != -21 || v.MaxPxcor != 106 || v.MinPycor != 0 || v.MaxPycor != 68 || v.PatchSize != 5 || v.W != 640 || v.H != 345 {
+	if v.MinPxcor != -21 || v.MaxPxcor != 110 || v.MinPycor != 0 || v.MaxPycor != 68 || v.PatchSize != 5 || v.W != 660 || v.H != 345 {
 		t.Fatalf("world %+v", v)
 	}
 	if v.MaxPxcor-v.MinPxcor+1 > 256 || v.MaxPycor-v.MinPycor+1 > 256 {

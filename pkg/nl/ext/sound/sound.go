@@ -3,6 +3,33 @@
 // The primitives validate the instrument, key, drum, and velocity, then
 // hand a sound event to the host. The host delivers it to the client,
 // which plays it. Nothing is synthesized in the Go process.
+//
+// Playback primitives:
+//
+//	sound:play-note instrument key velocity duration
+//	sound:play-note-later delay instrument key velocity duration
+//	sound:play-note-expressive delay instrument key velocity duration detune mod gain channel
+//	sound:play-drum drum velocity
+//	sound:play-drum-later delay drum velocity
+//	sound:start-note instrument key velocity
+//	sound:stop-note instrument key
+//	sound:stop-instrument instrument
+//	sound:stop-music
+//	sound:preload instrument-or-list
+//	sound:control-later delay channel controller value
+//	sound:set-reverb on? level
+//
+// play-note-expressive schedules a note on the audio clock. detune is
+// cents of pitch bend, mod is the mod wheel (0–127), gain is loudness
+// (1 is unity), and channel is the MIDI channel 0–15.
+// play-drum-later is the delayed form of play-drum.
+// preload asks the client to fetch a General MIDI bank, or the drum kit
+// when the name is DRUMS or STANDARD DRUM KIT. A list preloads each entry.
+// control-later schedules a channel change: controller 1 is the mod wheel,
+// 7 is channel loudness (CC7 × CC11, 1 at the GM default), and 128 is
+// pitch bend in cents.
+// set-reverb turns the shared hall on or off. level is 0–100. The host
+// remembers it and sends it again when a browser connects.
 package sound
 
 import (
@@ -21,11 +48,16 @@ func init() {
 			{Name: "drums", Kind: ext.Reporter, Run: drums},
 			{Name: "play-note", Argc: 4, Kind: ext.Command, Run: playNote},
 			{Name: "play-note-later", Argc: 5, Kind: ext.Command, Run: playNoteLater},
+			{Name: "play-note-expressive", Argc: 9, Kind: ext.Command, Run: playNoteExpressive},
 			{Name: "start-note", Argc: 3, Kind: ext.Command, Run: startNote},
 			{Name: "stop-note", Argc: 2, Kind: ext.Command, Run: stopNote},
 			{Name: "stop-instrument", Argc: 1, Kind: ext.Command, Run: stopInstrument},
 			{Name: "stop-music", Kind: ext.Command, Run: stopMusic},
 			{Name: "play-drum", Argc: 2, Kind: ext.Command, Run: playDrum},
+			{Name: "play-drum-later", Argc: 3, Kind: ext.Command, Run: playDrumLater},
+			{Name: "preload", Argc: 1, Kind: ext.Command, Run: preload},
+			{Name: "control-later", Argc: 4, Kind: ext.Command, Run: controlLater},
+			{Name: "set-reverb", Argc: 2, Kind: ext.Command, Run: setReverb},
 			{Name: "play-sound", Argc: 1, Kind: ext.Command, Run: playSound},
 			{Name: "play-sound-and-wait", Argc: 1, Kind: ext.Command, Run: playSound},
 			{Name: "play-sound-later", Argc: 2, Kind: ext.Command, Run: playSoundLater},
@@ -125,6 +157,48 @@ func stopMusic(ctx ext.Context, _ []any) (any, error) {
 	return nil, nil
 }
 
+func playNoteExpressive(ctx ext.Context, args []any) (any, error) {
+	const prim = "sound:play-note-expressive"
+	delay, err := duration(ctx, args[0], prim)
+	if err != nil {
+		return nil, err
+	}
+	inst, err := instrument(ctx, args[1], prim)
+	if err != nil {
+		return nil, err
+	}
+	note, err := keyNumber(ctx, args[2], prim)
+	if err != nil {
+		return nil, err
+	}
+	vel, err := velocity(ctx, args[3], prim)
+	if err != nil {
+		return nil, err
+	}
+	dur, err := duration(ctx, args[4], prim)
+	if err != nil {
+		return nil, err
+	}
+	detune, err := cents(ctx, args[5], prim)
+	if err != nil {
+		return nil, err
+	}
+	mod, err := velocity(ctx, args[6], prim)
+	if err != nil {
+		return nil, err
+	}
+	gain, err := gainLevel(ctx, args[7], prim)
+	if err != nil {
+		return nil, err
+	}
+	ch, err := channelNumber(ctx, args[8], prim)
+	if err != nil {
+		return nil, err
+	}
+	ctx.EmitPerformance("play-note-expressive", inst, note, vel, 0, ch, dur, delay, detune, float64(mod), gain)
+	return nil, nil
+}
+
 func playDrum(ctx ext.Context, args []any) (any, error) {
 	drum, err := drumNumber(ctx, args[0], "sound:play-drum")
 	if err != nil {
@@ -135,6 +209,95 @@ func playDrum(ctx ext.Context, args []any) (any, error) {
 		return nil, err
 	}
 	ctx.EmitSound("play-drum", 0, 0, vel, drum, 0, 0)
+	return nil, nil
+}
+
+func playDrumLater(ctx ext.Context, args []any) (any, error) {
+	delay, err := duration(ctx, args[0], "sound:play-drum-later")
+	if err != nil {
+		return nil, err
+	}
+	drum, err := drumNumber(ctx, args[1], "sound:play-drum-later")
+	if err != nil {
+		return nil, err
+	}
+	vel, err := velocity(ctx, args[2], "sound:play-drum-later")
+	if err != nil {
+		return nil, err
+	}
+	ctx.EmitSound("play-drum-later", 0, 0, vel, drum, 0, delay)
+	return nil, nil
+}
+
+func preload(ctx ext.Context, args []any) (any, error) {
+	return preloadValue(ctx, args[0])
+}
+
+func preloadValue(ctx ext.Context, v any) (any, error) {
+	if items, ok := ctx.AsList(v); ok {
+		for _, item := range items {
+			if _, err := preloadValue(ctx, item); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	}
+	if s, ok := ctx.AsString(v); ok {
+		if drumKitName(s) {
+			ctx.EmitSound("preload", 0, 0, 0, -1, 0, 0)
+			return nil, nil
+		}
+		n, ok := InstrumentNumber(s)
+		if !ok {
+			return nil, fmt.Errorf("sound:preload: no instrument named %s", ctx.Dump(v))
+		}
+		ctx.EmitSound("preload", n, 0, 0, 0, 0, 0)
+		return nil, nil
+	}
+	n, err := midi7(ctx, v, "sound:preload", "an instrument")
+	if err != nil {
+		return nil, err
+	}
+	ctx.EmitSound("preload", n, 0, 0, 0, 0, 0)
+	return nil, nil
+}
+
+func controlLater(ctx ext.Context, args []any) (any, error) {
+	const prim = "sound:control-later"
+	delay, err := duration(ctx, args[0], prim)
+	if err != nil {
+		return nil, err
+	}
+	ch, err := channelNumber(ctx, args[1], prim)
+	if err != nil {
+		return nil, err
+	}
+	ctrl, err := controllerNumber(ctx, args[2], prim)
+	if err != nil {
+		return nil, err
+	}
+	value, err := cents(ctx, args[3], prim)
+	if err != nil {
+		return nil, err
+	}
+	ctx.EmitPerformance("control", ctrl, 0, 0, 0, ch, 0, delay, value, 0, 1)
+	return nil, nil
+}
+
+func setReverb(ctx ext.Context, args []any) (any, error) {
+	on, ok := ctx.AsBool(args[0])
+	if !ok {
+		return nil, fmt.Errorf("sound:set-reverb expected a boolean, got %s", ctx.TypeName(args[0]))
+	}
+	level, err := reverbLevel(ctx, args[1])
+	if err != nil {
+		return nil, err
+	}
+	note := 0
+	if on {
+		note = 1
+	}
+	ctx.EmitSound("set-reverb", 0, note, level, 0, 0, 0)
 	return nil, nil
 }
 
@@ -221,6 +384,89 @@ func midi7(ctx ext.Context, v any, prim, what string) (int, error) {
 	}
 	if i > 127 {
 		return 127, nil
+	}
+	return i, nil
+}
+
+func drumKitName(s string) bool {
+	switch canon(s) {
+	case "drums", "drum kit", "standard drum kit":
+		return true
+	default:
+		return false
+	}
+}
+
+func channelNumber(ctx ext.Context, v any, prim string) (int, error) {
+	n, ok := ctx.AsNumber(v)
+	if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, fmt.Errorf("%s expected a channel number, got %s", prim, ctx.TypeName(v))
+	}
+	i := int(n)
+	if i < 0 {
+		return 0, nil
+	}
+	if i > 15 {
+		return 15, nil
+	}
+	return i, nil
+}
+
+func controllerNumber(ctx ext.Context, v any, prim string) (int, error) {
+	n, ok := ctx.AsNumber(v)
+	if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, fmt.Errorf("%s expected a controller number, got %s", prim, ctx.TypeName(v))
+	}
+	i := int(n)
+	if i < 0 {
+		return 0, nil
+	}
+	if i > 255 {
+		return 255, nil
+	}
+	return i, nil
+}
+
+// cents allows a negative offset. A non-finite value is zero.
+func cents(ctx ext.Context, v any, prim string) (float64, error) {
+	n, ok := ctx.AsNumber(v)
+	if !ok {
+		return 0, fmt.Errorf("%s expected a number, got %s", prim, ctx.TypeName(v))
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, nil
+	}
+	return n, nil
+}
+
+func gainLevel(ctx ext.Context, v any, prim string) (float64, error) {
+	n, ok := ctx.AsNumber(v)
+	if !ok {
+		return 0, fmt.Errorf("%s expected a loudness, got %s", prim, ctx.TypeName(v))
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+		return 0, nil
+	}
+	if n > 4 {
+		return 4, nil
+	}
+	return n, nil
+}
+
+func reverbLevel(ctx ext.Context, v any) (int, error) {
+	n, ok := ctx.AsNumber(v)
+	if !ok {
+		return 0, fmt.Errorf("sound:set-reverb expected a level from 0 to 100, got %s", ctx.TypeName(v))
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, nil
+	}
+	i := int(n)
+	if i < 0 {
+		return 0, nil
+	}
+	if i > 100 {
+		return 100, nil
 	}
 	return i, nil
 }

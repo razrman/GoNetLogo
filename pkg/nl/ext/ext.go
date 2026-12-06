@@ -81,6 +81,9 @@ type Context interface {
 	ImportWorld(text string) error
 
 	EmitSound(kind string, instrument, note, velocity, drum int, duration, delay float64)
+	// EmitPerformance is EmitSound plus the channel, detune in cents,
+	// mod-wheel position, and a loudness gain. gain 1 is unity.
+	EmitPerformance(kind string, instrument, note, velocity, drum, channel int, duration, delay, detune, mod, gain float64)
 }
 
 var registry = map[string]Extension{}

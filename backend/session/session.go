@@ -275,6 +275,10 @@ type Session struct {
 	clock     nl.RunClock
 	frameRate int
 	pub       nl.FramePublisher
+	// soundSent is the VM sound sequence included in the last broadcast.
+	// A newer sequence wakes subscribers even when the visual frame cap
+	// is still waiting, so notes are not held until the next snapshot.
+	soundSent int
 	// busy is true while a button is inside the interpreter with s.mu released.
 	busy bool
 	// pendingOnce is the once-buttons waiting to run between steps of go,
@@ -883,11 +887,35 @@ func (s *Session) frameTickLocked() {
 // Caller holds s.mu. Intermediate steps are counted, not queued.
 func (s *Session) publishDueLocked(now time.Time) {
 	before := s.pub.Dropped()
-	if !s.pub.Publish(now, nl.FrameInterval(s.frameRate)) {
+	visual := s.pub.Publish(now, nl.FrameInterval(s.frameRate))
+	if visual {
+		s.noteDropsLocked(s.pub.Dropped()-before, 0)
+	}
+	// Sound does not wait out a skipped snapshot. A late visual frame
+	// used to deliver every note in that gap already due.
+	if visual || s.soundsWaitingLocked() {
+		s.broadcastLocked()
+	}
+}
+
+func (s *Session) soundsWaitingLocked() bool {
+	if s.vm == nil {
+		return false
+	}
+	waiting := false
+	s.vm.DoLocked(func() {
+		waiting = s.vm.SoundSeq() > s.soundSent
+	})
+	return waiting
+}
+
+func (s *Session) noteSoundBroadcastLocked() {
+	if s.vm == nil {
 		return
 	}
-	s.noteDropsLocked(s.pub.Dropped()-before, 0)
-	s.broadcastLocked()
+	s.vm.DoLocked(func() {
+		s.soundSent = s.vm.SoundSeq()
+	})
 }
 
 // refreshDueLocked publishes a frame from the yield timer without counting
@@ -2409,6 +2437,7 @@ func (s *Session) appendLogBody(line string) {
 // replaced, and a send that does not fit is counted as a slow drop. The
 // step loop never waits on a subscriber.
 func (s *Session) broadcastLocked() {
+	s.noteSoundBroadcastLocked()
 	dropped := 0
 	for _, ch := range s.listeners {
 		unread := false

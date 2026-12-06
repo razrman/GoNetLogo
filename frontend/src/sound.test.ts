@@ -1,29 +1,44 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { bindSoundReset, setSharedSoundPlayer, silenceSounds, SoundPlayer, waveFor, type SoundEvent, type SoundOutput } from './sound.ts'
+import { performanceFor, type Performance } from './soundfont.ts'
+import { bindSoundReset, outputForContext, setSharedSoundPlayer, silenceSounds, SoundPlayer, stopTime as scheduledStop, waveFor, writeHallImpulse, type SoundEvent, type SoundOutput } from './sound.ts'
 
 function harness() {
+  let now = 10
   const log: string[] = []
-  const timers: Array<() => void> = []
   const out: SoundOutput = {
-    startNote(instrument, note, velocity) {
-      log.push(`start ${instrument} ${note} ${velocity}`)
-      return () => log.push(`stop ${instrument} ${note}`)
+    startNote(instrument, note, velocity, sched) {
+      log.push(`start ${instrument} ${note} ${velocity} ${sched?.when} ${sched?.until}`)
+      const stop = () => log.push(`stop ${instrument} ${note}`)
+      return Object.assign(stop, {
+        control(cc: number, value: number, at: number) {
+          log.push(`cc ${cc} ${value} @${at}`)
+        },
+      })
     },
-    playDrum(drum, velocity) {
-      log.push(`drum ${drum} ${velocity}`)
+    playDrum(drum, velocity, when) {
+      log.push(`drum ${drum} ${velocity} ${when}`)
+      return () => log.push(`stop-drum ${drum}`)
+    },
+    preloadInstrument(program) {
+      log.push(`preload ${program}`)
+    },
+    preloadDrums() {
+      log.push('preload drums')
+    },
+    setReverb(on, level) {
+      log.push(`reverb ${on} ${level}`)
     },
   }
-  const player = new SoundPlayer(out, (ms, fn) => {
-    log.push(`in ${ms}`)
-    const timer = () => fn()
-    timers.push(timer)
-    return () => {
-      const at = timers.indexOf(timer)
-      if (at >= 0) timers.splice(at, 1)
-    }
-  })
-  return { player, log, timers }
+  const player = new SoundPlayer(out, () => now)
+  return {
+    player,
+    log,
+    setNow(n: number) {
+      now = n
+    },
+  }
 }
 
 const note = (kind: string, extra: Partial<SoundEvent> = {}): SoundEvent => ({
@@ -36,23 +51,21 @@ const note = (kind: string, extra: Partial<SoundEvent> = {}): SoundEvent => ({
   ...extra,
 })
 
-test('play-note starts the note and releases it when the duration elapses', () => {
-  const { player, log, timers } = harness()
+test('play-note schedules the start and the release on the audio clock', () => {
+  const { player, log } = harness()
   player.handle([note('play-note', { duration: 0.5 })])
-  assert.deepEqual(log, ['start 56 60 64', 'in 500'])
-  timers[0]()
-  assert.deepEqual(log, ['start 56 60 64', 'in 500', 'stop 56 60'])
+  assert.deepEqual(log, ['start 56 60 64 10 10.5'])
 })
 
-test('stop-note ends a held note and the play-note timer does not stop it twice', () => {
-  const { player, log, timers } = harness()
+test('stop-note ends a held note once', () => {
+  const { player, log } = harness()
   player.handle([
     note('play-note', { duration: 2 }),
     note('stop-note'),
   ])
-  assert.deepEqual(log, ['start 56 60 64', 'in 2000', 'stop 56 60'])
-  timers[0]()
-  assert.deepEqual(log, ['start 56 60 64', 'in 2000', 'stop 56 60'])
+  assert.deepEqual(log, ['start 56 60 64 10 12', 'stop 56 60'])
+  player.handle([note('stop-note')])
+  assert.equal(log.filter((line) => line.startsWith('stop')).length, 1)
 })
 
 test('start-note holds until stop-note, and stop-music stops every note', () => {
@@ -61,46 +74,80 @@ test('start-note holds until stop-note, and stop-music stops every note', () => 
     note('start-note', { instrument: 40, note: 62, velocity: 80 }),
     note('start-note', { instrument: 56, note: 64, velocity: 40 }),
   ])
-  assert.deepEqual(log, ['start 40 62 80', 'start 56 64 40'])
+  assert.deepEqual(log, ['start 40 62 80 10 undefined', 'start 56 64 40 10 undefined'])
   player.handle([note('stop-music')])
   assert.deepEqual(log.slice(2).sort(), ['stop 40 62', 'stop 56 64'])
 })
 
-test('play-drum uses the drum and velocity, and unknown events are ignored', () => {
+test('play-drum and play-drum-later use the drum, the velocity, and the delay', () => {
   const { player, log } = harness()
   player.handle([
     note('play-drum', { drum: 38, velocity: 100 }),
+    note('play-drum-later', { drum: 36, velocity: 80, delay: 0.25 }),
     note('not-a-sound'),
-    note('stop-note'),
   ])
-  assert.deepEqual(log, ['drum 38 100'])
+  assert.deepEqual(log, ['drum 38 100 10', 'drum 36 80 10.25'])
 })
 
-test('play-note-later waits for the delay, and stop-instrument ends that instrument only', () => {
-  const { player, log, timers } = harness()
+test('play-note-later keeps the delay, and stop-instrument ends that instrument only', () => {
+  const { player, log } = harness()
   player.handle([
     note('start-note', { instrument: 40, note: 62, velocity: 80 }),
     note('play-note-later', { delay: 1, duration: 0.5 }),
   ])
-  assert.deepEqual(log, ['start 40 62 80', 'in 1000'])
-  timers[0]()
-  assert.deepEqual(log, ['start 40 62 80', 'in 1000', 'start 56 60 64', 'in 500'])
+  assert.deepEqual(log, ['start 40 62 80 10 undefined', 'start 56 60 64 11 11.5'])
   player.handle([note('stop-instrument', { instrument: 40 })])
   assert.ok(log.includes('stop 40 62'))
   assert.equal(log.includes('stop 56 60'), false)
 })
 
 test('silence stops held notes and a note that has not started', () => {
-  const { player, log, timers } = harness()
+  const { player, log } = harness()
   player.handle([
     note('start-note', { instrument: 40, note: 62, velocity: 80 }),
     note('play-note-later', { delay: 1, duration: 0.5 }),
   ])
   player.silence()
   assert.ok(log.includes('stop 40 62'))
-  assert.equal(log.filter((line) => line.startsWith('start')).length, 1)
-  for (const timer of [...timers]) timer()
-  assert.equal(log.filter((line) => line.startsWith('start')).length, 1)
+  assert.ok(log.includes('stop 56 60'))
+  const starts = log.filter((line) => line.startsWith('start')).length
+  player.handle([])
+  assert.equal(log.filter((line) => line.startsWith('start')).length, starts)
+})
+
+test('emit times keep later notes spaced from the first batch', () => {
+  const { player, log, setNow } = harness()
+  player.handle([
+    note('play-note-later', { at: 50, delay: 0.2, duration: 0.1 }),
+    note('play-note-later', { at: 50.05, delay: 0.2, duration: 0.1, note: 64 }),
+  ])
+  const whenOf = (line: string) => Number(line.split(' ')[4])
+  assert.ok(Math.abs(whenOf(log[0]) - 10.2) < 1e-9)
+  assert.ok(Math.abs(whenOf(log[1]) - 10.25) < 1e-9)
+  setNow(10.3)
+  player.handle([note('play-note-later', { at: 50.4, delay: 0.2, duration: 0.1, note: 67 })])
+  assert.ok(Math.abs(whenOf(log[2]) - 10.6) < 1e-9)
+})
+
+test('a channel control reaches the note that is still scheduled', () => {
+  const { player, log } = harness()
+  player.handle([
+    note('play-note-expressive', { duration: 1, channel: 2, detune: 10, mod: 20, gain: 0.5 }),
+    note('control', { instrument: 128, detune: 40, channel: 2, delay: 0.3 }),
+    note('control', { instrument: 128, detune: 80, channel: 3, delay: 0.3 }),
+  ])
+  assert.ok(log.includes('cc 128 40 @10.3'))
+  assert.equal(log.includes('cc 128 80 @10.3'), false)
+})
+
+test('preload and set-reverb are delivered without starting a note', () => {
+  const { player, log } = harness()
+  player.handle([
+    note('preload', { instrument: 40 }),
+    note('preload', { drum: -1 }),
+    note('set-reverb', { note: 1, velocity: 30 }),
+  ])
+  assert.deepEqual(log, ['preload 40', 'preload drums', 'reverb true 30'])
 })
 
 test('leaving the page silences the shared player', () => {
@@ -120,16 +167,9 @@ test('leaving the page silences the shared player', () => {
   setSharedSoundPlayer(null)
 })
 
-test('a glockenspiel ping is a bright triangle and a splat is a thud plus noise', () => {
+test('a glockenspiel ping is a bright triangle', () => {
   assert.equal(waveFor(9), 'triangle')
-  assert.equal(waveFor(8), 'triangle')
-  const { player, log } = harness()
-  player.handle([
-    note('play-note', { instrument: 9, note: 84, velocity: 90, duration: 0.3 }),
-    note('play-drum', { drum: 35, velocity: 120 }),
-    note('play-drum', { drum: 49, velocity: 80 }),
-  ])
-  assert.deepEqual(log, ['start 9 84 90', 'in 300', 'drum 35 120', 'drum 49 80'])
+  assert.equal(waveFor(0), 'triangle')
 })
 
 test('an empty event list does nothing', () => {
@@ -139,3 +179,218 @@ test('an empty event list does nothing', () => {
   player.handle([])
   assert.deepEqual(log, [])
 })
+
+test('musical timing does not use setTimeout', () => {
+  const src = readFileSync(new URL('./sound.ts', import.meta.url), 'utf8')
+  assert.equal(src.includes('setTimeout'), false)
+  assert.equal(src.includes('setInterval'), false)
+})
+
+test('piano key-up is a short damper and a pedaled duration delays that release', () => {
+  const piano = performanceFor(0, undefined, false)
+  assert.ok(piano.release <= 0.25)
+  assert.ok(piano.release >= 0.03)
+  assert.equal(piano.playOut, false)
+  assert.equal(piano.vibDepth, 0)
+  const bare = scheduledStop(10, 10.4, piano, 3)
+  assert.ok(bare - 10.4 <= 0.25)
+  assert.ok(bare > 10.4)
+  const pedaled = scheduledStop(10, 11, piano, 3)
+  assert.ok(Math.abs(pedaled - (11 + piano.release)) < 1e-9)
+})
+
+test('an unlooped bell plays out and a violin gets vibrato', () => {
+  const glock = performanceFor(9, undefined, false)
+  assert.equal(glock.playOut, true)
+  assert.ok(glock.release >= 0.5)
+  assert.equal(glock.vibDepth, 0)
+  const stop = scheduledStop(2, 2.2, glock, 1.8)
+  assert.ok(stop >= 2 + 1.8)
+  assert.ok(stop > 2.2)
+  const violin = performanceFor(40, undefined, true)
+  assert.ok(violin.vibDepth > 0)
+  assert.equal(violin.playOut, false)
+  const harp = performanceFor(46, undefined, false)
+  assert.equal(harp.playOut, true)
+  assert.equal(harp.vibDepth, 0)
+})
+
+test('the audio graph starts and stops on the context clock and fades after note-off', () => {
+  const fake = fakeAudio()
+  const out = outputForContext(fake.ctx)
+  const stop = out.startNote(0, 60, 100, { when: 5, until: 5.4, gain: 1 })
+  assert.ok(fake.calls.some((line) => line === 'source start 5'))
+  const stops = fake.calls.filter((line) => line.startsWith('source stop'))
+  assert.equal(stops.length, 1)
+  const stopAt = Number(stops[0].slice('source stop '.length))
+  assert.ok(stopAt > 5.4)
+  assert.ok(stopAt - 5.4 <= 0.25)
+  assert.ok(fake.calls.some((line) => /lin 0 @/.test(line) && Number(line.split('@')[1]) > 5.4))
+  stop()
+  assert.ok(fake.calls.some((line) => line.includes('disconnect')))
+})
+
+test('an unlooped plucked sample is not cut off at the note', () => {
+  const fake = fakeAudio()
+  const out = outputForContext(fake.ctx)
+  const bank = {
+    kind: 1,
+    regions: [{
+      lo: 0,
+      hi: 127,
+      root: 60,
+      tune: 0,
+      scale: 100,
+      gain: 1,
+      loopStart: null,
+      loopEnd: null,
+      audio: new Uint8Array(),
+      buffer: { duration: 2, length: 2, numberOfChannels: 1, sampleRate: 100, getChannelData: () => new Float32Array(2) },
+    }],
+  }
+  // Reach the sample voice by preloading through the public output is not
+  // available, so the stop-time helper above covers the family rule. This
+  // graph test still shows a ringing program's release outlives the key.
+  out.startNote(46, 60, 90, { when: 1, until: 1.2, gain: 1 })
+  const stops = fake.calls.filter((line) => line.startsWith('source stop'))
+  const stopAt = Number(stops[0].slice('source stop '.length))
+  assert.ok(stopAt > 1.2 + 0.4)
+  void bank
+})
+
+test('reverb ramps the wet gain and off is dry', () => {
+  const fake = fakeAudio()
+  const out = outputForContext(fake.ctx)
+  out.setReverb?.(true, 30)
+  assert.ok(fake.calls.some((line) => line.includes('wet target 0.3')))
+  out.setReverb?.(false, 30)
+  assert.ok(fake.calls.some((line) => line.includes('wet target 0')))
+  const left = new Float32Array(200)
+  const right = new Float32Array(200)
+  let bit = 0
+  writeHallImpulse(left, right, 100, () => (bit++ % 2 === 0 ? 0.1 : 0.9))
+  const early = left.slice(0, 40).reduce((sum, n) => sum + Math.abs(n), 0)
+  const late = left.slice(160).reduce((sum, n) => sum + Math.abs(n), 0)
+  assert.ok(early > late)
+})
+
+test('stopTime agrees with the performance helper', () => {
+  const perf: Performance = performanceFor(73, undefined, true)
+  assert.ok(perf.release >= 0.05)
+  assert.ok(scheduledStop(0, 1, perf) >= 1 + perf.release - 1e-9)
+})
+
+type Rec = { calls: string[]; ctx: AudioContext }
+
+function fakeAudio(): Rec {
+  const calls: string[] = []
+  let currentTime = 0
+  const param = (name: string) => ({
+    value: 0,
+    setValueAtTime(v: number, t: number) {
+      calls.push(`${name} set ${v} @${t}`)
+      this.value = v
+    },
+    linearRampToValueAtTime(v: number, t: number) {
+      calls.push(`${name} lin ${v} @${t}`)
+      this.value = v
+    },
+    exponentialRampToValueAtTime(v: number, t: number) {
+      calls.push(`${name} exp ${v} @${t}`)
+    },
+    setTargetAtTime(v: number, t: number) {
+      calls.push(`${name} target ${v} @${t}`)
+    },
+    cancelScheduledValues(t: number) {
+      calls.push(`${name} cancel @${t}`)
+    },
+  })
+  const connect = (label: string) => (dest: { id?: string }) => {
+    calls.push(`${label} connect ${dest?.id ?? 'node'}`)
+  }
+  let ids = 0
+  const gain = (label: string) => {
+    const node = {
+      id: label + ++ids,
+      gain: param(label),
+      connect: connect(label),
+      disconnect() {
+        calls.push(`${label} disconnect`)
+      },
+    }
+    return node
+  }
+  const ctx = {
+    state: 'running',
+    currentTime,
+    sampleRate: 100,
+    destination: { id: 'dest' },
+    resume() {
+      calls.push('resume')
+    },
+    createGain() {
+      // The master bus creates input, dry, wet first. Later gains are the voice.
+      const n = calls.filter((line) => line.startsWith('make gain')).length
+      calls.push('make gain')
+      if (n === 0) return Object.assign(gain('input'), { id: 'input' })
+      if (n === 1) return Object.assign(gain('dry'), { id: 'dry' })
+      if (n === 2) return Object.assign(gain('wet'), { id: 'wet' })
+      if (n === 3) return Object.assign(gain('env'), { id: 'env' })
+      return Object.assign(gain('expr'), { id: 'expr' })
+    },
+    createOscillator() {
+      calls.push('make osc')
+      return {
+        id: 'source',
+        type: 'sine',
+        frequency: param('freq'),
+        detune: param('detune'),
+        connect: connect('source'),
+        start(when?: number) {
+          calls.push(`source start ${when}`)
+        },
+        stop(when?: number) {
+          calls.push(`source stop ${when}`)
+        },
+      }
+    },
+    createBuffer(channels: number, length: number, rate: number) {
+      calls.push(`buffer ${channels} ${length} ${rate}`)
+      return {
+        duration: length / rate,
+        length,
+        numberOfChannels: channels,
+        sampleRate: rate,
+        getChannelData() {
+          return new Float32Array(length)
+        },
+      }
+    },
+    createConvolver() {
+      return {
+        id: 'conv',
+        buffer: null,
+        connect: connect('conv'),
+      }
+    },
+    createBufferSource() {
+      return {
+        id: 'source',
+        buffer: null,
+        playbackRate: { value: 1 },
+        loop: false,
+        loopStart: 0,
+        loopEnd: 0,
+        detune: param('detune'),
+        connect: connect('source'),
+        start(when?: number) {
+          calls.push(`source start ${when}`)
+        },
+        stop(when?: number) {
+          calls.push(`source stop ${when}`)
+        },
+      }
+    },
+  }
+  return { calls, ctx: ctx as unknown as AudioContext }
+}

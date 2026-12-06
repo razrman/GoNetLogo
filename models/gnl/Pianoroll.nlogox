@@ -30,6 +30,18 @@ globals [
   restart?
   at-end?
   group-rows
+  song-expression
+  song-controls
+  song-pedals
+  pedal-shown
+  voice-generation
+  sched-tempo
+  sched-volume
+  sched-voice
+  sched-reverb?
+  sched-reverb-level
+  next-control
+  reschedule?
 ]
 
 breed [ bars bar ]
@@ -55,7 +67,20 @@ to setup
   set track-summary "(no song)"
   set song-notes []
   set song-programs []
+  set song-expression []
+  set song-controls []
+  set song-pedals []
+  set pedal-shown ""
+  set voice-generation 0
+  set next-control 0
+  set reschedule? false
   set spawned []
+  set sched-tempo tempo
+  set sched-volume volume
+  set sched-voice 0
+  set sched-reverb? reverb?
+  set sched-reverb-level reverb-level
+  apply-reverb
   draw-keyboard
   on-chooser "folder" "choose-folder"
   on-chooser "song-file" "choose-song"
@@ -71,6 +96,7 @@ end
 ;; The forever button is play. Clicking it again stops the button.
 ;; pause asks the next go to stop that button and silence the notes.
 to go
+  sync-reverb
   if paused? [
     set paused? false
     set playing? false
@@ -124,12 +150,69 @@ to rewind-music
   set clock-mark timer
   set done-index 0
   set next-due 0
+  set next-control 0
+  set pedal-shown ""
   if is-list? song-notes [
     set spawned n-values length song-notes [false]
   ]
   ask bars [ die ]
   clear-drawing
   draw-keyboard
+  label-pedals
+end
+
+to sync-reverb
+  if reverb? = sched-reverb? and reverb-level = sched-reverb-level [ stop ]
+  apply-reverb
+end
+
+to apply-reverb
+  sound:set-reverb reverb? reverb-level
+  set sched-reverb? reverb?
+  set sched-reverb-level reverb-level
+end
+
+;; Wall-clock seconds of music scheduled ahead of the playhead.
+;; The audio clock, not a timer, starts each note.
+to-report play-horizon
+  report 0.75
+end
+
+to remember-schedule
+  set sched-tempo tempo
+  set sched-volume volume
+  set sched-voice voice-generation
+end
+
+to-report schedule-dirty?
+  if sched-tempo != tempo [ report true ]
+  if sched-volume != volume [ report true ]
+  if sched-voice != voice-generation [ report true ]
+  report false
+end
+
+to rewind-cursors
+  set next-due done-index
+  while [next-due < length song-notes and note-end next-due < song-time - 0.02] [
+    set next-due next-due + 1
+  ]
+  set next-control 0
+  if is-list? song-controls [
+    while [next-control < length song-controls and item 0 (item next-control song-controls) < song-time - 0.02] [
+      set next-control next-control + 1
+    ]
+  ]
+end
+
+to preload-song
+  let names []
+  if is-list? song-programs [
+    foreach song-programs [ p ->
+      if not member? p names [ set names lput p names ]
+    ]
+  ]
+  if not member? "DRUMS" names [ set names lput "DRUMS" names ]
+  sound:preload names
 end
 
 ;; group-rows is the CDN menu. Each row is [label slug]. midi:groups
@@ -193,10 +276,15 @@ end
 to install-song
   set song-notes midi:notes song
   set song-programs midi:note-programs song
+  set song-expression midi:note-expression song
+  set song-controls midi:controls song
+  set song-pedals midi:pedals song
   set spawned n-values (length song-notes) [false]
   set note-count length song-notes
   set done-index 0
   set next-due 0
+  set next-control 0
+  set pedal-shown ""
   set song-time 0
   set playing? false
   set paused? false
@@ -213,6 +301,9 @@ to install-song
   fill-track-chooser
   build-summary
   draw-keyboard
+  preload-song
+  remember-schedule
+  label-pedals
 end
 
 to set-song-end
@@ -244,6 +335,11 @@ to build-summary
           set bit (word bit " (file: " file-name ")")
         ]
         set bit (word bit "  ch " channel "  " item 1 t " notes")
+        if length item 4 t > 0 [
+          foreach item 4 t [ name ->
+            set bit (word bit "  [" name "]")
+          ]
+        ]
         ifelse line = ""
           [ set line bit ]
           [ set line (word line "\n" bit) ]
@@ -271,6 +367,8 @@ to-report track-voice [track channel file-name]
 end
 
 to choose-instrument
+  set voice-generation voice-generation + 1
+  if instrument != "from file" [ sound:preload instrument ]
   build-summary
 end
 
@@ -288,7 +386,13 @@ to fill-track-chooser
   if is-list? song-tracks [
     foreach song-tracks [ t ->
       if item 1 t > 0 [
-        set names lput (word "T" item 0 t " " item 2 t) names
+        let label (word "T" item 0 t " " item 2 t)
+        if length item 4 t > 0 [
+          foreach item 4 t [ name ->
+            set label (word label "  [" name "]")
+          ]
+        ]
+        set names lput label names
       ]
     ]
   ]
@@ -328,6 +432,8 @@ to apply-track-instrument
   let i track-index
   if i < 0 or i >= length track-overrides [ stop ]
   set track-overrides replace-item i track-overrides track-instrument
+  set voice-generation voice-generation + 1
+  if track-instrument != "from file" [ sound:preload track-instrument ]
   build-summary
 end
 
@@ -354,6 +460,7 @@ to refresh-roll
   clear-drawing
   ask bars [ draw-bar ]
   light-keys
+  draw-pedal-strip
 end
 
 to spawn-bar [i n]
@@ -401,24 +508,42 @@ end
 
 to play-due
   if not is-list? song-notes or empty? song-notes [ stop ]
-  if resound? [
-    set resound? false
-    let i done-index
-    while [i < next-due] [
-      let n item i song-notes
-      let start item 0 n
-      let ends start + item 1 n
-      if start <= song-time and ends > song-time + 0.02 [
-        play-one i
-      ]
-      set i i + 1
-    ]
+  if schedule-dirty? [
+    sound:stop-music
+    set reschedule? true
+    remember-schedule
   ]
-  let horizon song-time + 0.12 * tempo
+  if resound? or reschedule? [
+    set resound? false
+    set reschedule? false
+    rewind-cursors
+  ]
+  let horizon song-time + play-horizon * tempo
   while [next-due < length song-notes and item 0 (item next-due song-notes) <= horizon] [
     play-one next-due
     set next-due next-due + 1
   ]
+  play-controls
+end
+
+to play-controls
+  if not is-list? song-controls [ stop ]
+  let horizon song-time + play-horizon * tempo
+  while [next-control < length song-controls and item 0 (item next-control song-controls) <= horizon] [
+    let c item next-control song-controls
+    let t item 0 c
+    let delay (t - song-time) / tempo
+    if delay < 0 [ set delay 0 ]
+    sound:control-later delay item 1 c control-code item 2 c item 3 c
+    set next-control next-control + 1
+  ]
+end
+
+to-report control-code [name]
+  if name = "mod" [ report 1 ]
+  if name = "level" [ report 7 ]
+  if name = "bend" [ report 128 ]
+  report 0
 end
 
 to play-one [i]
@@ -433,21 +558,147 @@ to play-one [i]
   if delay < 0 [ set delay 0 ]
   let held remain / tempo
   let inst picked-instrument (item 4 n) channel i
-  ifelse channel = 9 and inst = "STANDARD DRUM KIT"
-    [ sound:play-drum item 2 n vel ]
-    [ sound:play-note-later delay inst item 2 n vel held ]
+  let expr note-expr i start channel
+  let bend item 0 expr
+  let wheel item 1 expr
+  let level item 2 expr
+  let soft item 3 expr
+  ifelse channel = 9 and inst = "STANDARD DRUM KIT" [
+    let v round (vel * level * soft)
+    if v > 127 [ set v 127 ]
+    if v > 0 [ sound:play-drum-later delay item 2 n v ]
+  ] [
+    let v round (vel * soft)
+    if v < 0 [ set v 0 ]
+    if v > 127 [ set v 127 ]
+    sound:play-note-expressive delay inst item 2 n v held bend wheel level channel
+  ]
+end
+
+to-report note-expr [i start channel]
+  if start < song-time - 0.001 [ report midi:at song song-time channel ]
+  if is-list? song-expression and i >= 0 and i < length song-expression [
+    report item i song-expression
+  ]
+  report [0 0 1 1]
 end
 
 to draw-keyboard
   ask patches [
-    ifelse pycor <= 4 [
-      ifelse black-key? (pxcor + 21) and pycor >= 2
-        [ set pcolor black ]
-        [ set pcolor white ]
-    ] [
+    ifelse pxcor > key-max [
       set pcolor black
+    ] [
+      ifelse pycor <= 4 [
+        ifelse black-key? (pxcor + 21) and pycor >= 2
+          [ set pcolor black ]
+          [ set pcolor white ]
+      ] [
+        set pcolor black
+      ]
     ]
   ]
+end
+
+to-report key-max
+  report 106
+end
+
+to-report sustain-col
+  report 108
+end
+
+to-report soft-col
+  report 109
+end
+
+to-report sost-col
+  report 110
+end
+
+to-report song-has-pedals?
+  report is-list? song-pedals and not empty? song-pedals
+end
+
+to label-pedals
+  ifelse song-has-pedals? [
+    ask patch sustain-col 0 [ set plabel "sus" set plabel-color white ]
+    ask patch soft-col 0 [ set plabel "soft" set plabel-color white ]
+    ask patch sost-col 0 [ set plabel "sos" set plabel-color white ]
+  ] [
+    ask patches with [pxcor > key-max] [ set plabel "" ]
+  ]
+end
+
+;; The pedal columns sit to the right of MIDI 127. Falling spans scroll
+;; with the roll. The five key rows change only when a pedal presses or lifts.
+to draw-pedal-strip
+  if not song-has-pedals? [ stop ]
+  foreach [108 109 110] [ col ->
+    let y 5
+    while [y <= max-pycor] [
+      ask patch col y [ set pcolor black ]
+      set y y + 1
+    ]
+  ]
+  paint-pedal "sustain" sustain-col green
+  paint-pedal "soft" soft-col cyan
+  paint-pedal "sostenuto" sost-col orange
+  let live ""
+  if pedal-down-now? "sustain" [ set live word live "s" ]
+  if pedal-down-now? "soft" [ set live word live "f" ]
+  if pedal-down-now? "sostenuto" [ set live word live "o" ]
+  if live = pedal-shown [ stop ]
+  set pedal-shown live
+  paint-pedal-keys "sustain" sustain-col green
+  paint-pedal-keys "soft" soft-col cyan
+  paint-pedal-keys "sostenuto" sost-col orange
+end
+
+to paint-pedal [kind col paint]
+  if not is-list? song-pedals [ stop ]
+  foreach song-pedals [ span ->
+    if item 2 span = kind [
+      let t0 item 0 span
+      let t1 item 1 span
+      if t1 >= song-time and t0 <= song-time + horizon-sec [
+        let y0 time-y t0
+        let y1 time-y t1
+        if y0 < 5 [ set y0 5 ]
+        if y1 > max-pycor [ set y1 max-pycor ]
+        if y1 >= y0 [
+          let y floor y0
+          let yend floor y1
+          while [y <= yend] [
+            if y >= 5 and y <= max-pycor [
+              ask patch col y [ set pcolor paint ]
+            ]
+            set y y + 1
+          ]
+        ]
+      ]
+    ]
+  ]
+end
+
+to paint-pedal-keys [kind col paint]
+  let down? pedal-down-now? kind
+  let y 0
+  while [y <= 4] [
+    ask patch col y [
+      ifelse down? [ set pcolor paint ] [ set pcolor black ]
+    ]
+    set y y + 1
+  ]
+end
+
+to-report pedal-down-now? [kind]
+  if not is-list? song-pedals [ report false ]
+  foreach song-pedals [ span ->
+    if item 2 span = kind and item 0 span <= song-time and song-time < item 1 span [
+      report true
+    ]
+  ]
+  report false
 end
 
 to-report note-end [i]
@@ -508,7 +759,7 @@ end
 ; Pianoroll was written for GoNetLogo.
 ]]></code>
   <widgets>
-    <view x="360" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="0" height="345" showTickCounter="true" patchSize="5.0" fontSize="10" wrappingAllowedY="false" width="640" tickCounterLabel="ticks" maxPycor="68" updateMode="1" maxPxcor="106" minPxcor="-21"></view>
+    <view x="360" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="0" height="345" showTickCounter="true" patchSize="5.0" fontSize="10" wrappingAllowedY="false" width="660" tickCounterLabel="ticks" maxPycor="68" updateMode="1" maxPxcor="110" minPxcor="-21"></view>
     <button x="8" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="108" display="setup">setup</button>
     <button x="122" y="10" height="36" disableUntilTicks="true" forever="true" kind="Observer" width="108" display="play">go</button>
     <button x="236" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="pause">pause</button>
@@ -526,6 +777,8 @@ end
     <slider x="8" step="0.05" y="180" max="2.0" width="338" display="tempo scale" height="48" min="0.25" direction="Horizontal" default="1.0" variable="tempo-scale"></slider>
     <slider x="8" step="1.0" y="232" max="127.0" width="338" display="volume" height="48" min="0.0" direction="Horizontal" default="100.0" variable="volume"></slider>
     <slider x="8" step="0.5" y="284" max="16.0" width="338" display="look ahead (seconds)" height="48" min="2.0" direction="Horizontal" default="5.0" variable="look-ahead"></slider>
+    <switch x="8" y="340" height="36" on="true" variable="reverb?" width="120" display="reverb"></switch>
+    <slider x="8" step="1" y="384" max="100" width="338" display="reverb level" height="48" min="0" direction="Horizontal" default="30" variable="reverb-level"></slider>
     <chooser x="8" y="470" height="55" variable="instrument" current="0" width="338" display="instrument">
       <choice type="string" value="from file"></choice>
       <choice type="string" value="ACOUSTIC GRAND PIANO"></choice>
@@ -811,11 +1064,15 @@ The file menu is a chooser. `set-chooser-items` replaces a chooser's choices whi
 
 `midi:load` reads a Standard MIDI File on the server. It fetches only `https` URLs on the MIDI host whose path is under `/assets/`, or a resource bundled in the model. Plain `http` is limited to localhost, and a file path is refused, so a model cannot read the server disk or call an internal address. `GONETLOGO_MIDI_ALLOWED_HOSTS` adds hosts for development. The browser does not download the MIDI. Parsing handles format 0 and format 1, running status, tempo changes, note on and note off, program changes, and the sustain pedal (control 64).
 
-Notes come back as `[start-seconds duration pitch velocity track channel]`, sorted by start time. `midi:tracks` and `midi:channels` report note counts and General MIDI program names. Channel 9 is the drum kit.
+Notes come back as `[start-seconds duration pitch velocity track channel]`, sorted by start time. Durations already include the sustain and sostenuto pedals. `midi:note-expression` is `[bend-cents mod level soft]` for each note. `midi:controls` is the later bend, mod-wheel, and loudness changes. `midi:pedals` is each pedal press. `midi:tracks` adds the pedals that track transmits. Channel 9 is the drum kit.
 
 The roll keeps a turtle only for a note that is inside the look-ahead window. The turtle's pen draws a bar whose length is the note's duration and whose width stays about one key. When the note has passed the keyboard, the turtle dies. A long roll with thousands of notes does not create thousands of turtles.
 
-Playback follows the clock. `go` adds the time since the previous tick, scaled by the tempo slider, and schedules notes that fall due with `sound:play-note-later`. If a frame arrives late, notes that should already be sounding start with whatever duration they have left. Pausing the forever button does not add the gap to the song.
+Playback follows the clock. `go` adds the time since the previous tick, scaled by the tempo slider, and schedules the next 0.75 seconds of notes with `sound:play-note-expressive` and `sound:play-drum-later`. The browser starts each note on the audio clock, so a late frame does not bunch them. Channel 9 drums use the same delay as pitched notes. Sustain and sostenuto are already in the note lengths. Pitch bend, the mod wheel, and volume ride along as timed controls. Pausing silences what was scheduled and plays it again from the current song time. Changing tempo, volume, or an instrument does the same.
+
+Loading a song preloads the soundfont banks it uses, including the drum kit, so the first notes are samples rather than the oscillator. Reverb is a hall on the shared output. The switch turns it off (fully dry) and the level slider sets the wet mix. Both are sent with `sound:set-reverb` when they change.
+
+When the file uses the sustain, soft, or sostenuto pedal, the track list marks that track and a narrow strip on the right of the roll lights up. Sustain is green, soft is cyan, and sostenuto is orange. Upcoming pedal spans fall with the notes. A song with no pedals leaves the strip dark.
 
 The tracks monitor names the instrument that will play on each track, one track per line: color, track number, instrument, channel, and note count. A track override wins, then the instrument menu, then the program in the file. Channel 9 stays the drum kit unless you override it. When the instrument you hear is not the one stored in the file, the file's program is shown in parentheses. Tracks with no notes are left out. The monitor updates when you change the instrument menu or a track override. Extra lines scroll inside the monitor.
 
@@ -829,7 +1086,7 @@ Play is a forever button. Press it again to stop the loop, or press pause to sil
 
 The instrument menu changes every track that is still "from file". The track menu is for a song with more than one track that has notes. Pick the track, then pick its instrument. That choice applies at once, and the tracks monitor shows it on its own line. A one-track song labels that track `(only track)`.
 
-The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter.
+The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter. Reverb starts on, at level 30. Turn it off for a dry mix. The three columns to the right of the keyboard are the pedal strip.
 
 The folder menu comes from `assets/midi/manifest.json` (`midi:groups`). The first group is selected at setup. Each group's files come from `assets/midi/<slug>/manifest.json`. If the group list cannot be fetched, the menu is fox trot, jazz, ragtime, blues, Joplin, and unclassified, in that order. A missing file manifest uses a short built-in list for that group. `scripts/upload-midi-manifest.sh` rebuilds one group's file list and refreshes the group menu from the bucket folders, keeping labels already in the menu.
 

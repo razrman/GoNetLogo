@@ -194,7 +194,7 @@ test('a held note uses the synth until the sample loads, then switches', async (
       readyDrums: () => undefined,
       loadDrums: () => Promise.resolve(null),
     },
-    startSample(_bank, note, velocity) {
+    startSample(_bank, _program, note, velocity) {
       log.push(`sample ${note} ${velocity}`)
       return () => log.push(`sample-stop ${note}`)
     },
@@ -255,7 +255,7 @@ test('a failed sample load keeps the synth, and drums wait for the kit', async (
         return bank
       }),
     },
-    startSample(_bank, note) {
+    startSample(_bank, _program, note) {
       log.push(`sample ${note}`)
       return () => {}
     },

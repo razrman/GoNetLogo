@@ -164,8 +164,12 @@ type VM struct {
 	// sr is the Simple R session created by sr:setup.
 	sr *srSession
 	// sounds is the recent MIDI events from the sound extension.
-	soundSeq int
-	sounds   []SoundEvent
+	soundSeq    int
+	soundEpoch  time.Time
+	sounds      []SoundEvent
+	reverbKnown bool
+	reverbOn    bool
+	reverbLevel int
 	// resources are the files bundled with the model.
 	resources  []Resource
 	resourceBy map[string]string

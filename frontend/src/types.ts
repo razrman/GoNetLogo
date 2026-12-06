@@ -211,6 +211,11 @@ export type SoundEvent = {
   duration: number
   delay?: number
   drum: number
+  at?: number
+  channel?: number
+  detune?: number
+  mod?: number
+  gain?: number
 }
 
 export type InspectionVar = {
