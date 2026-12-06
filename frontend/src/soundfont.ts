@@ -211,15 +211,20 @@ export type SampleLibrary = {
   loadDrums(): Promise<SampleBank | null>
 }
 
+export type SampleStop = (() => void) & {
+  control?: (controller: number, value: number, when: number) => void
+  fade?: (seconds: number) => void
+}
+
 export type SampleOutputDeps = {
   synth: {
-    startNote(instrument: number, note: number, velocity: number, sched?: NoteSched): () => void
+    startNote(instrument: number, note: number, velocity: number, sched?: NoteSched): SampleStop
     playDrum(drum: number, velocity: number, when?: number, gain?: number): () => void
     preloadInstrument?(program: number): void
     preloadDrums?(): void
   }
   library: SampleLibrary
-  startSample(bank: SampleBank, program: number, note: number, velocity: number, sched?: NoteSched): () => void
+  startSample(bank: SampleBank, program: number, note: number, velocity: number, sched?: NoteSched): SampleStop
   playDrumSample(bank: SampleBank, drum: number, velocity: number, when?: number, gain?: number): () => void
 }
 
@@ -477,7 +482,7 @@ export function createSampleOutput(deps: SampleOutputDeps): SampleOutputDeps['sy
       }
       if (ready === null) return deps.synth.startNote(program, key, vel, sched)
       let generation = 0
-      let stopCurrent = deps.synth.startNote(program, key, vel, sched)
+      let stopCurrent: SampleStop = deps.synth.startNote(program, key, vel, sched)
       const mine = generation
       void loadInstrument(program).then((bank) => {
         if (generation !== mine || !bank || !regionFor(bank.regions, key)) return
@@ -494,11 +499,27 @@ export function createSampleOutput(deps: SampleOutputDeps): SampleOutputDeps['sy
         stopCurrent = next
         prev()
       })
-      return () => {
-        generation += 1
-        stopCurrent()
-        stopCurrent = () => {}
-      }
+      // The bank is usually still loading, so this wrapper is what the
+      // player holds. Mod-wheel and steal must reach the live voice.
+      const api: SampleStop = Object.assign(
+        () => {
+          generation += 1
+          stopCurrent()
+          stopCurrent = () => {}
+        },
+        {
+          control(controller: number, value: number, when: number) {
+            stopCurrent.control?.(controller, value, when)
+          },
+          fade(seconds: number) {
+            generation += 1
+            if (stopCurrent.fade) stopCurrent.fade(seconds)
+            else stopCurrent()
+            stopCurrent = () => {}
+          },
+        },
+      )
+      return api
     },
     playDrum(drum, velocity, when, gain) {
       const key = midi7(drum)

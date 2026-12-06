@@ -40,6 +40,18 @@ func (s *Session) SoundEventsSince(seq int) ([]model.SoundEvent, int) {
 					Gain:     1,
 				})
 			}
+			if on, depth, ok := s.vm.Vibrato(); ok {
+				note := 0
+				if on {
+					note = 1
+				}
+				events = append(events, model.SoundEvent{
+					Kind:     "set-vibrato",
+					Note:     note,
+					Velocity: depth,
+					Gain:     1,
+				})
+			}
 		}
 	})
 	return events, next

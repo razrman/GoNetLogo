@@ -49,13 +49,12 @@ func (vm *VM) recordSound(ev SoundEvent) {
 	if ev.Kind == "set-reverb" {
 		vm.reverbKnown = true
 		vm.reverbOn = ev.Note != 0
-		vm.reverbLevel = ev.Velocity
-		if vm.reverbLevel < 0 {
-			vm.reverbLevel = 0
-		}
-		if vm.reverbLevel > 100 {
-			vm.reverbLevel = 100
-		}
+		vm.reverbLevel = clampPercent(ev.Velocity)
+	}
+	if ev.Kind == "set-vibrato" {
+		vm.vibratoKnown = true
+		vm.vibratoOn = ev.Note != 0
+		vm.vibratoDepth = clampPercent(ev.Velocity)
 	}
 	vm.sounds = append(vm.sounds, ev)
 	// A 0.75s lookahead plus controller traffic can burst well past a
@@ -68,12 +67,31 @@ func (vm *VM) recordSound(ev SoundEvent) {
 	}
 }
 
+func clampPercent(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > 100 {
+		return 100
+	}
+	return n
+}
+
 // Reverb reports the last sound:set-reverb. ok is false until one is sent.
 func (vm *VM) Reverb() (on bool, level int, ok bool) {
 	if vm == nil || !vm.reverbKnown {
 		return false, 0, false
 	}
 	return vm.reverbOn, vm.reverbLevel, true
+}
+
+// Vibrato reports the last sound:set-vibrato. Depth 50 is the soundfont's
+// own amount, 0 is none, and 100 is double. ok is false until one is sent.
+func (vm *VM) Vibrato() (on bool, depth int, ok bool) {
+	if vm == nil || !vm.vibratoKnown {
+		return false, 0, false
+	}
+	return vm.vibratoOn, vm.vibratoDepth, true
 }
 
 // SoundSeq is the sequence number of the latest sound event. Zero means

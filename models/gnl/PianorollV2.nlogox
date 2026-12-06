@@ -40,6 +40,8 @@ globals [
   sched-voice
   sched-reverb?
   sched-reverb-level
+  sched-vibrato?
+  sched-vibrato-depth
   next-control
   reschedule?
 ]
@@ -80,7 +82,10 @@ to setup
   set sched-voice 0
   set sched-reverb? reverb?
   set sched-reverb-level reverb-level
+  set sched-vibrato? vibrato?
+  set sched-vibrato-depth vibrato-depth
   apply-reverb
+  apply-vibrato
   draw-keyboard
   on-chooser "folder" "choose-folder"
   on-chooser "song-file" "choose-song"
@@ -97,6 +102,7 @@ end
 ;; pause asks the next go to stop that button and silence the notes.
 to go
   sync-reverb
+  sync-vibrato
   if paused? [
     set paused? false
     set playing? false
@@ -170,6 +176,17 @@ to apply-reverb
   sound:set-reverb reverb? reverb-level
   set sched-reverb? reverb?
   set sched-reverb-level reverb-level
+end
+
+to sync-vibrato
+  if vibrato? = sched-vibrato? and vibrato-depth = sched-vibrato-depth [ stop ]
+  apply-vibrato
+end
+
+to apply-vibrato
+  sound:set-vibrato vibrato? vibrato-depth
+  set sched-vibrato? vibrato?
+  set sched-vibrato-depth vibrato-depth
 end
 
 ;; Wall-clock seconds of music scheduled ahead of the playhead.
@@ -784,7 +801,9 @@ end
     <slider x="8" step="0.5" y="284" max="16.0" width="338" display="look ahead (seconds)" height="48" min="2.0" direction="Horizontal" default="5.0" variable="look-ahead"></slider>
     <switch x="8" y="340" height="36" on="true" variable="reverb?" width="120" display="reverb"></switch>
     <slider x="8" step="1" y="384" max="100" width="338" display="reverb level" height="48" min="0" direction="Horizontal" default="30" variable="reverb-level"></slider>
-    <chooser x="8" y="470" height="55" variable="instrument" current="0" width="338" display="instrument">
+    <switch x="8" y="440" height="36" on="true" variable="vibrato?" width="120" display="vibrato"></switch>
+    <slider x="8" step="1" y="484" max="100" width="338" display="vibrato depth" height="48" min="0" direction="Horizontal" default="50" variable="vibrato-depth"></slider>
+    <chooser x="8" y="548" height="55" variable="instrument" current="0" width="338" display="instrument">
       <choice type="string" value="from file"></choice>
       <choice type="string" value="ACOUSTIC GRAND PIANO"></choice>
       <choice type="string" value="BRIGHT ACOUSTIC PIANO"></choice>
@@ -915,10 +934,10 @@ end
       <choice type="string" value="APPLAUSE"></choice>
       <choice type="string" value="GUNSHOT"></choice>
     </chooser>
-    <chooser x="8" y="532" height="55" variable="edit-track" current="0" width="338" display="track">
+    <chooser x="8" y="610" height="55" variable="edit-track" current="0" width="338" display="track">
       <choice type="string" value="(no tracks)"></choice>
     </chooser>
-    <chooser x="8" y="594" height="55" variable="track-instrument" current="0" width="338" display="track instrument">
+    <chooser x="8" y="672" height="55" variable="track-instrument" current="0" width="338" display="track instrument">
       <choice type="string" value="from file"></choice>
       <choice type="string" value="ACOUSTIC GRAND PIANO"></choice>
       <choice type="string" value="BRIGHT ACOUSTIC PIANO"></choice>
@@ -1049,8 +1068,8 @@ end
       <choice type="string" value="APPLAUSE"></choice>
       <choice type="string" value="GUNSHOT"></choice>
     </chooser>
-    <monitor x="8" precision="2" y="656" height="40" fontSize="11" width="164" display="song time">song-time</monitor>
-    <monitor x="180" precision="0" y="656" height="40" fontSize="11" width="166" display="notes">note-count</monitor>
+    <monitor x="8" precision="2" y="736" height="40" fontSize="11" width="164" display="song time">song-time</monitor>
+    <monitor x="180" precision="0" y="736" height="40" fontSize="11" width="166" display="notes">note-count</monitor>
     <monitor x="360" precision="0" y="360" height="168" fontSize="11" width="640" display="tracks">track-summary</monitor>
     <note x="360" y="536" backgroundDark="0" fontSize="11" width="640" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
 Play runs until the last note ends, then stops. Play again to restart.
@@ -1075,7 +1094,7 @@ The roll keeps a turtle only for a note that is inside the look-ahead window. Th
 
 Playback follows the clock. `go` adds the time since the previous tick, scaled by the tempo slider, and schedules the next 0.75 seconds of notes with `sound:play-note-expressive` and `sound:play-drum-later`. The browser starts each note on the audio clock, so a late frame does not bunch them. Channel 9 drums use the same delay as pitched notes. Sustain and sostenuto are already in the note lengths. Pitch bend, the mod wheel, and volume ride along as timed controls. Pausing silences what was scheduled and plays it again from the current song time. Changing tempo, volume, or an instrument does the same.
 
-Loading a song preloads the soundfont banks it uses, including the drum kit, so the first notes are samples rather than the oscillator. Reverb is a hall on the shared output. The switch turns it off (fully dry) and the level slider sets the wet mix. Both are sent with `sound:set-reverb` when they change.
+Loading a song preloads the soundfont banks it uses, including the drum kit, so the first notes are samples rather than the oscillator. Reverb is a hall on the shared output. The switch turns it off (fully dry) and the level slider sets the wet mix. Both are sent with `sound:set-reverb` when they change. Vibrato scales each voice's LFO. Depth 50 keeps the soundfont's own depth, 0 removes it, and 100 doubles it. Off means no LFO at all. The mod wheel still adds vibrato while the switch is on. `sound:set-vibrato` sends the change, including to notes that are already sounding.
 
 When the file uses the sustain, soft, or sostenuto pedal, the track list marks that track and a narrow strip on the right of the roll lights up. Sustain is green, soft is cyan, and sostenuto is orange. Upcoming pedal spans fall with the notes. A song with no pedals leaves the strip dark.
 
@@ -1091,7 +1110,7 @@ Play is a forever button. Press it again to stop the loop, or press pause to sil
 
 The instrument menu changes every track that is still "from file". The track menu is for a song with more than one track that has notes. Pick the track, then pick its instrument. That choice applies at once, and the tracks monitor shows it on its own line. A one-track song labels that track `(only track)`.
 
-The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter. Reverb starts on, at level 30. Turn it off for a dry mix. The three columns to the right of the keyboard are the pedal strip.
+The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter. Reverb starts on, at level 30. Turn it off for a dry mix. Vibrato starts on, at depth 50, which is the soundfont's own amount. The three columns to the right of the keyboard are the pedal strip.
 
 The folder menu comes from `assets/midi/manifest.json` (`midi:groups`). The first group is selected at setup. Each group's files come from `assets/midi/<slug>/manifest.json`. If the group list cannot be fetched, the menu is fox trot, jazz, ragtime, blues, Joplin, and unclassified, in that order. A missing file manifest uses a short built-in list for that group. `scripts/upload-midi-manifest.sh` rebuilds one group's file list and refreshes the group menu from the bucket folders, keeping labels already in the menu.
 

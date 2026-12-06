@@ -330,14 +330,17 @@ func TestPianorollSchedulesAheadWithoutDoubling(t *testing.T) {
 	if _, err := vm.Call("setup"); err != nil {
 		t.Fatalf("setup: %v\n%s", err, vm.Output())
 	}
-	var reverb bool
+	var reverb, vibrato bool
 	for _, ev := range vm.SoundsSince(0) {
 		if ev.Kind == "set-reverb" && ev.Note == 1 && ev.Velocity == 30 {
 			reverb = true
 		}
+		if ev.Kind == "set-vibrato" && ev.Note == 1 && ev.Velocity == 50 {
+			vibrato = true
+		}
 	}
-	if !reverb {
-		t.Fatalf("setup did not arm reverb: %+v", vm.SoundsSince(0))
+	if !reverb || !vibrato {
+		t.Fatalf("setup did not arm reverb and vibrato: %+v", vm.SoundsSince(0))
 	}
 	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/ahead.mid")); err != nil {
 		t.Fatalf("load: %v\n%s", err, vm.Output())

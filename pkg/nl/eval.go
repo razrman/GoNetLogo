@@ -167,9 +167,12 @@ type VM struct {
 	soundSeq    int
 	soundEpoch  time.Time
 	sounds      []SoundEvent
-	reverbKnown bool
-	reverbOn    bool
-	reverbLevel int
+	reverbKnown  bool
+	reverbOn     bool
+	reverbLevel  int
+	vibratoKnown bool
+	vibratoOn    bool
+	vibratoDepth int
 	// resources are the files bundled with the model.
 	resources  []Resource
 	resourceBy map[string]string

@@ -47,6 +47,7 @@ export interface SoundOutput {
   preloadInstrument?(program: number): void
   preloadDrums?(): void
   setReverb?(on: boolean, level: number): void
+  setVibrato?(on: boolean, depth: number): void
 }
 
 type Slot = {
@@ -198,6 +199,9 @@ export class SoundPlayer {
       case 'set-reverb':
         this.out.setReverb?.(ev.note !== 0, ev.velocity)
         return
+      case 'set-vibrato':
+        this.out.setVibrato?.(ev.note !== 0, ev.velocity)
+        return
       default:
         return
     }
@@ -308,6 +312,7 @@ export interface AudioParamLike {
   exponentialRampToValueAtTime(value: number, time: number): void
   setTargetAtTime(value: number, time: number, timeConstant: number): void
   cancelScheduledValues(time: number): void
+  cancelAndHoldAtTime?(time: number): void
 }
 
 export type MasterBus = {
@@ -374,13 +379,51 @@ function busFor(ctx: AudioContext): MasterBus {
   return master
 }
 
+type VibVoice = {
+  depth: GainNode
+  vib: number
+  mod: number
+  wheel: number
+}
+
+// vibratoOn and vibratoScale are the sound:set-vibrato setting. Scale 1 is
+// depth 50, the soundfont's own amount. Off forces every LFO to zero.
+let vibratoOn = true
+let vibratoScale = 1
+let vibVoices: VibVoice[] = []
+
+function vibratoAmount(v: VibVoice): number {
+  if (!vibratoOn) return 0
+  return v.vib * vibratoScale + v.mod * v.wheel
+}
+
+function setVibratoState(on: boolean, depth: number, now: number): void {
+  vibratoOn = on
+  const clamped = Math.max(0, Math.min(100, depth))
+  vibratoScale = clamped / 50
+  for (const voice of vibVoices) {
+    try {
+      voice.depth.gain.setTargetAtTime(vibratoAmount(voice), now, 0.05)
+    } catch {
+      // the voice has already ended
+    }
+  }
+}
+
 type Shaped = {
   source: AudioBufferSourceNode | OscillatorNode
   env: GainNode
   expr: GainNode
   depth: GainNode | null
   lfo: OscillatorNode | null
+  vib: VibVoice | null
+  when: number
 }
+
+// CLICK_FREE is the shortest gain move that does not click. Note-off, a
+// same-pitch retrigger, and a stolen voice all ramp at least this long.
+// The sample and its vibrato oscillator stop only after that ramp hits zero.
+const CLICK_FREE = 0.01
 
 function scheduleEnvelope(param: AudioParamLike, when: number, off: number, stop: number, peak: number, perf: Performance): void {
   const events: Array<{ t: number; v: number; ramp: boolean }> = [{ t: when, v: 0, ramp: false }]
@@ -399,9 +442,19 @@ function scheduleEnvelope(param: AudioParamLike, when: number, off: number, stop
     const u = perf.decay <= 0 ? 1 : Math.max(0, Math.min(1, (destT - decayStart) / perf.decay))
     events.push({ t: destT, v: peak + (sus - peak) * u, ramp: true })
   }
-  const from = levelAt(off - when, peak, perf)
-  const end = Math.max(stop, off + 0.03)
-  if (off > when + 0.0005) events.push({ t: off, v: from, ramp: false })
+  events.sort((a, b) => a.t - b.t)
+  let held = 0
+  let heldT = when
+  for (const event of events) {
+    if (event.t <= off + 1e-6) {
+      held = event.v
+      heldT = event.t
+    }
+  }
+  const end = Math.max(stop, off + CLICK_FREE)
+  // Hold the value the curve already has, then ramp to zero. A setValueAtTime
+  // to a freshly computed level jumps and clicks at note-off.
+  if (off > heldT + 0.0005) events.push({ t: off, v: held, ramp: false })
   events.push({ t: end, v: 0, ramp: true })
   events.sort((a, b) => a.t - b.t)
   param.cancelScheduledValues(when)
@@ -414,22 +467,24 @@ function scheduleEnvelope(param: AudioParamLike, when: number, off: number, stop
   }
 }
 
-function levelAt(elapsed: number, peak: number, perf: Performance): number {
-  if (elapsed <= 0) return 0
-  const attack = Math.max(0, perf.attack)
-  if (elapsed < attack) return attack <= 0 ? peak : peak * (elapsed / attack)
-  const holdEnd = attack + Math.max(0, perf.hold)
-  if (elapsed < holdEnd) return peak
-  const decay = Math.max(0, perf.decay)
-  const sus = peak * perf.sustain
-  if (decay <= 0) return sus > 0 ? peak : sus
-  const u = Math.max(0, Math.min(1, (elapsed - holdEnd) / decay))
-  return peak + (sus - peak) * u
+// rampToSilence holds the gain the ear is hearing and fades to zero.
+// cancelAndHoldAtTime keeps that value. The raw .value is the last explicit
+// set, which is often still 0, and setting it makes the click.
+function rampToSilence(param: AudioParamLike, now: number, seconds: number): number {
+  const end = now + Math.max(CLICK_FREE, seconds)
+  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now)
+  else {
+    param.cancelScheduledValues(now)
+    param.setValueAtTime(param.value, now)
+  }
+  param.linearRampToValueAtTime(0, end)
+  return end
 }
 
-// stopTime is when the source actually stops. Note-off begins the release
-// ramp; the source is not cut at the note-off instant. An unlooped ringing
-// sample runs at least to the end of its buffer.
+// stopTime is when the release ramp reaches zero. The source stops a few
+// milliseconds after that, so the waveform is not cut while the gain is
+// still moving. An unlooped ringing sample runs at least to the end of
+// its buffer.
 export function stopTime(when: number, until: number, perf: Performance, bufferDuration?: number): number {
   const off = Math.max(when, until)
   let stop = off + Math.max(0.03, perf.release)
@@ -440,14 +495,33 @@ export function stopTime(when: number, until: number, perf: Performance, bufferD
   return stop
 }
 
+function releasePlan(when: number, until: number | undefined, perf: Performance, looped: boolean, bufferDuration: number | undefined): { releaseAt: number; gainZero: number; sourceStop: number } {
+  const noteOff = until == null ? when + 3600 : Math.max(when, until)
+  const gainZero = until == null ? noteOff : stopTime(when, noteOff, perf, bufferDuration)
+  let releaseAt = noteOff
+  let rampEnd = Math.max(gainZero, releaseAt + CLICK_FREE)
+  if (!looped && bufferDuration != null && bufferDuration > 0) {
+    const bufferEnd = when + bufferDuration
+    if (bufferEnd < rampEnd + CLICK_FREE) {
+      const release = Math.max(CLICK_FREE, perf.release)
+      const faded = Math.max(when + CLICK_FREE, bufferEnd - CLICK_FREE)
+      releaseAt = Math.min(noteOff, Math.max(when, faded - release))
+      rampEnd = Math.max(faded, releaseAt + CLICK_FREE)
+      const capped = Math.min(bufferEnd, rampEnd + CLICK_FREE)
+      const sourceStop = capped > rampEnd ? capped : rampEnd + CLICK_FREE
+      return { releaseAt, gainZero: rampEnd, sourceStop }
+    }
+  }
+  return { releaseAt, gainZero: rampEnd, sourceStop: rampEnd + CLICK_FREE }
+}
+
 function shapeVoice(ctx: AudioContext, source: AudioBufferSourceNode | OscillatorNode, when: number, until: number | undefined, program: number, velocity: number, detune: number, mod: number, gain: number, looped: boolean, mods: SampleMods | undefined, bufferDuration: number | undefined): Shaped & { stopAt: number; perf: Performance } {
   const perf = performanceFor(program, mods, looped)
-  const off = until == null ? when + 3600 : Math.max(when, until)
-  const stopAt = until == null ? off : stopTime(when, off, perf, bufferDuration)
+  const plan = releasePlan(when, until, perf, looped, bufferDuration)
   const env = ctx.createGain()
   const expr = ctx.createGain()
   const peak = (0.22 * Math.max(0, Math.min(1, velocity / 127))) * (gain > 0 ? 1 : 0)
-  scheduleEnvelope(env.gain, when, off, stopAt, peak, perf)
+  scheduleEnvelope(env.gain, when, plan.releaseAt, plan.gainZero, peak, perf)
   expr.gain.setValueAtTime(gain > 0 ? gain : 0, when)
   source.connect(env)
   env.connect(expr)
@@ -462,73 +536,72 @@ function shapeVoice(ctx: AudioContext, source: AudioBufferSourceNode | Oscillato
   }
   let lfo: OscillatorNode | null = null
   let depth: GainNode | null = null
+  let vib: VibVoice | null = null
   const wheel = Math.max(0, Math.min(127, mod)) / 127
-  const cents = perf.vibDepth + perf.modDepth * wheel
-  if (Math.abs(cents) > 0.5) {
+  if (Math.abs(perf.vibDepth) > 0.5 || Math.abs(perf.modDepth) > 0.5) {
     lfo = ctx.createOscillator()
     depth = ctx.createGain()
+    vib = { depth, vib: perf.vibDepth, mod: perf.modDepth, wheel }
+    vibVoices.push(vib)
     lfo.frequency.setValueAtTime(perf.vibFreq > 0 ? perf.vibFreq : 5, when)
+    const cents = vibratoAmount(vib)
     depth.gain.setValueAtTime(0, when)
     const depthAt = when + Math.max(0, perf.vibDelay)
-    if (depthAt > when + 0.001) depth.gain.linearRampToValueAtTime(cents, depthAt)
+    if (Math.abs(cents) > 0.001 && depthAt > when + 0.001) depth.gain.linearRampToValueAtTime(cents, depthAt)
     else depth.gain.setValueAtTime(cents, when)
     lfo.connect(depth)
     depth.connect(source.detune)
     lfo.start(when)
-    lfo.stop(stopAt + 0.05)
+    lfo.stop(plan.sourceStop)
   }
   if (until != null) {
     try {
-      source.stop(stopAt)
+      source.stop(plan.sourceStop)
     } catch {
       // already stopped
     }
   }
-  return { source, env, expr, depth, lfo, stopAt, perf }
+  return { source, env, expr, depth, lfo, vib, when, stopAt: plan.sourceStop, perf }
 }
 
 function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopFn {
   let done = false
-  const stop = (() => {
+  const finish = (seconds: number) => {
     if (done) return
     done = true
     const t = ctx.currentTime
+    const audible = t + 0.001 >= shaped.when
+    let end = t
     try {
-      shaped.env.gain.cancelScheduledValues(t)
-      shaped.env.gain.setValueAtTime(0, t)
+      if (audible) end = rampToSilence(shaped.env.gain, t, seconds)
+      else {
+        shaped.env.gain.cancelScheduledValues(t)
+        shaped.env.gain.setValueAtTime(0, t)
+      }
     } catch {
       // the node is already gone
     }
+    if (shaped.vib) vibVoices = vibVoices.filter((voice) => voice !== shaped.vib)
+    if (!audible) return
+    const stopAt = end + CLICK_FREE
     try {
-      shaped.env.disconnect()
+      shaped.source.stop(stopAt)
     } catch {
-      // already disconnected
-    }
-    try {
-      shaped.source.stop(t)
-    } catch {
-      // stop was already scheduled at the release
+      // stop was already scheduled after the release ramp
     }
     if (shaped.lfo) {
       try {
-        shaped.lfo.stop(t)
+        shaped.lfo.stop(stopAt)
       } catch {
-        // the lfo already stopped
+        // the lfo already stops after the release
       }
     }
+  }
+  const stop = (() => {
+    finish(CLICK_FREE)
   }) as StopFn
   stop.fade = (seconds: number) => {
-    if (done) return
-    const t = ctx.currentTime
-    const span = Math.max(0.02, seconds)
-    try {
-      shaped.env.gain.cancelScheduledValues(t)
-      shaped.env.gain.setValueAtTime(shaped.env.gain.value || 0.15, t)
-      shaped.env.gain.linearRampToValueAtTime(0, t + span)
-      shaped.env.disconnect()
-    } catch {
-      stop()
-    }
+    finish(Math.max(CLICK_FREE, seconds))
   }
   stop.control = (controller: number, value: number, when: number) => {
     if (done) return
@@ -540,11 +613,9 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
       shaped.source.detune.setValueAtTime(value, when)
       return
     }
-    if (controller === 1 && shaped.depth) {
-      const wheel = Math.max(0, Math.min(127, value)) / 127
-      const base = shaped.depth.gain.value
-      const next = base > 0 ? base * (0.35 + 0.65 * wheel) : 20 * wheel
-      shaped.depth.gain.setTargetAtTime(next, when, 0.03)
+    if (controller === 1 && shaped.vib) {
+      shaped.vib.wheel = Math.max(0, Math.min(127, value)) / 127
+      shaped.vib.depth.gain.setTargetAtTime(vibratoAmount(shaped.vib), when, 0.03)
     }
   }
   void started
@@ -614,7 +685,7 @@ function webAudioOutput(ctx: AudioContext | null): SoundOutput {
         env.connect(busFor(ctx).input as GainNode)
         osc.start(start)
         osc.stop(start + 0.22)
-        return voiceHandle(ctx, { source: osc, env, expr: env, depth: null, lfo: null }, true)
+        return voiceHandle(ctx, { source: osc, env, expr: env, depth: null, lfo: null, vib: null, when: start }, true)
       }
       const frames = Math.floor(ctx.sampleRate * (drum === 42 || drum === 44 || drum === 46 ? 0.05 : 0.15))
       const buffer = ctx.createBuffer(1, frames, ctx.sampleRate)
@@ -629,11 +700,15 @@ function webAudioOutput(ctx: AudioContext | null): SoundOutput {
       env.connect(busFor(ctx).input as GainNode)
       src.start(start)
       src.stop(start + frames / ctx.sampleRate)
-      return voiceHandle(ctx, { source: src, env, expr: env, depth: null, lfo: null }, true)
+      return voiceHandle(ctx, { source: src, env, expr: env, depth: null, lfo: null, vib: null, when: start }, true)
     },
     setReverb(on, level) {
       if (!ctx) return
       busFor(ctx).setReverb(on, level)
+    },
+    setVibrato(on, depth) {
+      if (!ctx) return
+      setVibratoState(on, depth, ctx.currentTime)
     },
   }
 
@@ -666,6 +741,9 @@ function webAudioOutput(ctx: AudioContext | null): SoundOutput {
     },
     setReverb(on, level) {
       output.setReverb?.(on, level)
+    },
+    setVibrato(on, depth) {
+      output.setVibrato?.(on, depth)
     },
   }
 }

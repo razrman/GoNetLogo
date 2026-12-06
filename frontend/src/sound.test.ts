@@ -30,6 +30,9 @@ function harness() {
     setReverb(on, level) {
       log.push(`reverb ${on} ${level}`)
     },
+    setVibrato(on, depth) {
+      log.push(`vibrato ${on} ${depth}`)
+    },
   }
   const player = new SoundPlayer(out, () => now)
   return {
@@ -259,7 +262,7 @@ test('the audio graph starts and stops on the context clock and fades after note
   assert.ok(stopAt - 5.4 <= 0.25)
   assert.ok(fake.calls.some((line) => /lin 0 @/.test(line) && Number(line.split('@')[1]) > 5.4))
   stop()
-  assert.ok(fake.calls.some((line) => line.includes('disconnect')))
+  assert.equal(fake.calls.filter((line) => line.includes('disconnect')).length, 0)
 })
 
 test('an unlooped plucked sample is not cut off at the note', () => {
@@ -290,6 +293,65 @@ test('an unlooped plucked sample is not cut off at the note', () => {
   void bank
 })
 
+test('vibrato depth scales the live LFO and off clears it', () => {
+  const fake = fakeAudio()
+  const out = outputForContext(fake.ctx)
+  const player = new SoundPlayer(out, () => fake.ctx.currentTime)
+  player.handle([note('play-note', { instrument: 40, note: 60, velocity: 100, duration: 1 })])
+  assert.ok(fake.calls.some((line) => /lin 20 @/.test(line)))
+  out.setVibrato?.(true, 100)
+  assert.ok(fake.calls.some((line) => /target 40 @/.test(line)))
+  player.handle([note('control', { instrument: 1, detune: 127, channel: 0 })])
+  assert.ok(fake.calls.some((line) => /target 64 @/.test(line)))
+  out.setVibrato?.(false, 100)
+  assert.ok(fake.calls.some((line) => /target 0 @/.test(line)))
+  out.setVibrato?.(true, 50)
+})
+
+test('note-off, retrigger, and steal do not jump the gain', () => {
+  const fake = fakeAudio()
+  const out = outputForContext(fake.ctx)
+  const handle = out.startNote(42, 60, 100, { when: 1, until: 2, gain: 1 })
+  const env = fake.gains[0].gain
+  assert.equal(gainJumps(env.events), false)
+  const release = env.events.filter((event) => event.kind === 'lin' && event.v === 0).at(-1)
+  assert.ok(release)
+  const before = env.events.filter((event) => event.t < release.t).at(-1)
+  assert.ok(before)
+  assert.ok(release.t - before.t >= 0.01 - 1e-9)
+  const stops = fake.calls.filter((line) => line.startsWith('source stop')).map((line) => Number(line.slice('source stop '.length)))
+  assert.ok(stops.length >= 1)
+  assert.ok(stops.every((at) => at >= release.t + 0.01 - 1e-9))
+
+  fake.ctx.currentTime = 1.4
+  handle()
+  const hold = env.events.filter((event) => event.kind === 'hold').at(-1)
+  assert.ok(hold)
+  assert.ok(Math.abs(hold.t - 1.4) < 1e-9)
+  assert.ok(hold.v > 0.05)
+  const faded = env.events.filter((event) => event.kind === 'lin' && event.v === 0 && event.t >= 1.4).at(-1)
+  assert.ok(faded)
+  assert.ok(faded.t - hold.t >= 0.01 - 1e-9)
+  assert.equal(gainJumps(env.events), false)
+  assert.equal(fake.calls.filter((line) => line.includes('disconnect')).length, 0)
+
+  const stolen = fakeAudio()
+  stolen.ctx.currentTime = 5
+  const pool = outputForContext(stolen.ctx)
+  for (let i = 0; i < 13; i++) {
+    pool.startNote(42, 48 + i, 100, { when: 1, until: 8, gain: 1 })
+  }
+  const oldest = stolen.gains[0].gain
+  const stolenHold = oldest.events.filter((event) => event.kind === 'hold').at(-1)
+  assert.ok(stolenHold)
+  assert.ok(stolenHold.v > 0.05)
+  const stolenFade = oldest.events.filter((event) => event.kind === 'lin' && event.v === 0 && event.t >= stolenHold.t).at(-1)
+  assert.ok(stolenFade)
+  assert.ok(stolenFade.t - stolenHold.t >= 0.01 - 1e-9)
+  assert.equal(gainJumps(oldest.events), false)
+  assert.equal(stolen.calls.filter((line) => line.includes('disconnect')).length, 0)
+})
+
 test('reverb ramps the wet gain and off is dry', () => {
   const fake = fakeAudio()
   const out = outputForContext(fake.ctx)
@@ -312,31 +374,84 @@ test('stopTime agrees with the performance helper', () => {
   assert.ok(scheduledStop(0, 1, perf) >= 1 + perf.release - 1e-9)
 })
 
-type Rec = { calls: string[]; ctx: AudioContext }
+type Ev = { t: number; v: number; kind: 'set' | 'lin' | 'hold' }
+type GainRec = { gain: { events: Ev[] } }
+type Rec = { calls: string[]; ctx: AudioContext; gains: GainRec[] }
+
+function gainJumps(events: Ev[]): boolean {
+  const sorted = [...events].sort((a, b) => a.t - b.t || (a.kind === 'lin' ? 1 : 0))
+  let prev = 0
+  let first = true
+  for (const event of sorted) {
+    if (first) {
+      first = false
+      prev = event.v
+      continue
+    }
+    if (event.kind !== 'lin' && Math.abs(event.v - prev) > 1e-3) return true
+    prev = event.v
+  }
+  return false
+}
 
 function fakeAudio(): Rec {
   const calls: string[] = []
+  const gains: GainRec[] = []
   let currentTime = 0
-  const param = (name: string) => ({
-    value: 0,
-    setValueAtTime(v: number, t: number) {
-      calls.push(`${name} set ${v} @${t}`)
-      this.value = v
-    },
-    linearRampToValueAtTime(v: number, t: number) {
-      calls.push(`${name} lin ${v} @${t}`)
-      this.value = v
-    },
-    exponentialRampToValueAtTime(v: number, t: number) {
-      calls.push(`${name} exp ${v} @${t}`)
-    },
-    setTargetAtTime(v: number, t: number) {
-      calls.push(`${name} target ${v} @${t}`)
-    },
-    cancelScheduledValues(t: number) {
-      calls.push(`${name} cancel @${t}`)
-    },
-  })
+  const param = (name: string) => {
+    const events: Ev[] = []
+    const dropFrom = (t: number) => {
+      for (let i = events.length - 1; i >= 0; i--) if (events[i].t >= t - 1e-12) events.splice(i, 1)
+    }
+    const valueAt = (t: number, intrinsic: number) => {
+      const sorted = [...events].sort((a, b) => a.t - b.t)
+      let prevT = -Infinity
+      let prevV = intrinsic
+      for (let i = 0; i < sorted.length; i++) {
+        const event = sorted[i]
+        if (event.t > t) {
+          if (event.kind === 'lin' && prevT <= t && event.t > prevT) {
+            const u = (t - prevT) / (event.t - prevT)
+            return prevV + (event.v - prevV) * u
+          }
+          return prevV
+        }
+        prevT = event.t
+        prevV = event.v
+      }
+      return prevV
+    }
+    return {
+      events,
+      value: 0,
+      setValueAtTime(v: number, t: number) {
+        calls.push(`${name} set ${v} @${t}`)
+        events.push({ t, v, kind: 'set' })
+        this.value = v
+      },
+      linearRampToValueAtTime(v: number, t: number) {
+        calls.push(`${name} lin ${v} @${t}`)
+        events.push({ t, v, kind: 'lin' })
+      },
+      exponentialRampToValueAtTime(v: number, t: number) {
+        calls.push(`${name} exp ${v} @${t}`)
+      },
+      setTargetAtTime(v: number, t: number) {
+        calls.push(`${name} target ${v} @${t}`)
+      },
+      cancelScheduledValues(t: number) {
+        calls.push(`${name} cancel @${t}`)
+        dropFrom(t)
+      },
+      cancelAndHoldAtTime(t: number) {
+        const v = valueAt(t, this.value)
+        dropFrom(t)
+        events.push({ t, v, kind: 'hold' })
+        this.value = v
+        calls.push(`${name} hold ${v} @${t}`)
+      },
+    }
+  }
   const connect = (label: string) => (dest: { id?: string }) => {
     calls.push(`${label} connect ${dest?.id ?? 'node'}`)
   }
@@ -361,14 +476,14 @@ function fakeAudio(): Rec {
       calls.push('resume')
     },
     createGain() {
-      // The master bus creates input, dry, wet first. Later gains are the voice.
+      // setReverb builds the master first, so those three stay named.
+      // A note builds its envelope first; tests that care use gains[0].
       const n = calls.filter((line) => line.startsWith('make gain')).length
       calls.push('make gain')
-      if (n === 0) return Object.assign(gain('input'), { id: 'input' })
-      if (n === 1) return Object.assign(gain('dry'), { id: 'dry' })
-      if (n === 2) return Object.assign(gain('wet'), { id: 'wet' })
-      if (n === 3) return Object.assign(gain('env'), { id: 'env' })
-      return Object.assign(gain('expr'), { id: 'expr' })
+      const label = n === 0 ? 'input' : n === 1 ? 'dry' : n === 2 ? 'wet' : n === 3 ? 'env' : 'expr'
+      const node = Object.assign(gain(label), { id: label })
+      gains.push(node)
+      return node
     },
     createOscillator() {
       calls.push('make osc')
@@ -382,8 +497,11 @@ function fakeAudio(): Rec {
           calls.push(`source start ${when}`)
         },
         stop(when?: number) {
+          if (this.stopped) throw new Error('already stopped')
+          this.stopped = true
           calls.push(`source stop ${when}`)
         },
+        stopped: false,
       }
     },
     createBuffer(channels: number, length: number, rate: number) {
@@ -419,10 +537,13 @@ function fakeAudio(): Rec {
           calls.push(`source start ${when}`)
         },
         stop(when?: number) {
+          if (this.stopped) throw new Error('already stopped')
+          this.stopped = true
           calls.push(`source stop ${when}`)
         },
+        stopped: false,
       }
     },
   }
-  return { calls, ctx: ctx as unknown as AudioContext }
+  return { calls, gains, ctx: ctx as unknown as AudioContext }
 }

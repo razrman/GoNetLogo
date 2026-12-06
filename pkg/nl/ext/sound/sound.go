@@ -18,6 +18,7 @@
 //	sound:preload instrument-or-list
 //	sound:control-later delay channel controller value
 //	sound:set-reverb on? level
+//	sound:set-vibrato on? depth
 //
 // play-note-expressive schedules a note on the audio clock. detune is
 // cents of pitch bend, mod is the mod wheel (0–127), gain is loudness
@@ -30,6 +31,9 @@
 // pitch bend in cents.
 // set-reverb turns the shared hall on or off. level is 0–100. The host
 // remembers it and sends it again when a browser connects.
+// set-vibrato scales every voice's vibrato LFO. depth 50 keeps the
+// soundfont amount, 0 removes it, and 100 doubles it. Off means no LFO
+// detune at all. The mod wheel still adds on top while vibrato is on.
 package sound
 
 import (
@@ -58,6 +62,7 @@ func init() {
 			{Name: "preload", Argc: 1, Kind: ext.Command, Run: preload},
 			{Name: "control-later", Argc: 4, Kind: ext.Command, Run: controlLater},
 			{Name: "set-reverb", Argc: 2, Kind: ext.Command, Run: setReverb},
+			{Name: "set-vibrato", Argc: 2, Kind: ext.Command, Run: setVibrato},
 			{Name: "play-sound", Argc: 1, Kind: ext.Command, Run: playSound},
 			{Name: "play-sound-and-wait", Argc: 1, Kind: ext.Command, Run: playSound},
 			{Name: "play-sound-later", Argc: 2, Kind: ext.Command, Run: playSoundLater},
@@ -298,6 +303,23 @@ func setReverb(ctx ext.Context, args []any) (any, error) {
 		note = 1
 	}
 	ctx.EmitSound("set-reverb", 0, note, level, 0, 0, 0)
+	return nil, nil
+}
+
+func setVibrato(ctx ext.Context, args []any) (any, error) {
+	on, ok := ctx.AsBool(args[0])
+	if !ok {
+		return nil, fmt.Errorf("sound:set-vibrato expected a boolean, got %s", ctx.TypeName(args[0]))
+	}
+	depth, err := reverbLevel(ctx, args[1])
+	if err != nil {
+		return nil, fmt.Errorf("sound:set-vibrato expected a depth from 0 to 100, got %s", ctx.TypeName(args[1]))
+	}
+	note := 0
+	if on {
+		note = 1
+	}
+	ctx.EmitSound("set-vibrato", 0, note, depth, 0, 0, 0)
 	return nil, nil
 }
 
