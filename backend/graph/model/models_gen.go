@@ -352,21 +352,32 @@ type ShapeElement struct {
 
 // One MIDI event from the sound extension.
 type SoundEvent struct {
-	// play-note, play-note-later, start-note, stop-note, stop-instrument,
-	// stop-music, or play-drum. File playback is not sent to the browser.
+	// play-note, play-note-later, play-note-expressive, start-note, stop-note,
+	// stop-instrument, stop-music, play-drum, play-drum-later, preload, control,
+	// or set-reverb. File playback is not sent to the browser.
 	Kind string `json:"kind"`
-	// General MIDI program, 0-127. 0 when this event has no instrument.
+	// General MIDI program, 0-127. 0 when this event has no instrument. A control event stores the controller number here (128 is pitch bend).
 	Instrument int `json:"instrument"`
-	// MIDI key, 0-127. 0 when this event has no note.
+	// MIDI key, 0-127. 0 when this event has no note. set-reverb uses 1 for on and 0 for off.
 	Note int `json:"note"`
-	// 0-127. 0 when this event has no velocity.
+	// 0-127. 0 when this event has no velocity. set-reverb stores the level, 0-100.
 	Velocity int `json:"velocity"`
 	// Seconds. 0 when the note is held until stop-note.
 	Duration float64 `json:"duration"`
-	// Seconds to wait before play-note-later. 0 plays immediately.
+	// Seconds to wait before a delayed note or control. 0 plays immediately.
 	Delay float64 `json:"delay"`
-	// General MIDI percussion note. 0 when this event is not a drum.
+	// General MIDI percussion note. 0 when this event is not a drum. preload uses -1 for the drum kit.
 	Drum int `json:"drum"`
+	// Seconds on the server sound clock when the event was emitted. The client adds delay and maps that instant onto the audio clock.
+	At float64 `json:"at"`
+	// MIDI channel 0-15. 0 when the event is not aimed at a channel.
+	Channel int `json:"channel"`
+	// Pitch offset in cents for a note. A control event stores its value here.
+	Detune float64 `json:"detune"`
+	// Mod wheel 0-127 at note-on. 0 when unused.
+	Mod float64 `json:"mod"`
+	// Loudness at note-on. 1 is unity. 0 is silent.
+	Gain float64 `json:"gain"`
 }
 
 type Subscription struct {

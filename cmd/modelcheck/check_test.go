@@ -90,6 +90,38 @@ func TestPianorollRuns(t *testing.T) {
 	}
 }
 
+func TestPianorollV2Runs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/midi/manifest.json":
+			_, _ = w.Write([]byte(`{"groups":[{"slug":"foxtrot","label":"fox trot"},{"slug":"jazz","label":"jazz"},{"slug":"ragtime","label":"ragtime"},{"slug":"blues","label":"blues"},{"slug":"joplin","label":"Joplin"},{"slug":"unclassified","label":"unclassified"}]}`))
+		case "/assets/midi/foxtrot/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["short.mid"]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+	root := modelsRoot(t)
+	path := filepath.Join(root, "gnl", "PianorollV2.nlogox")
+	res := Check(path, Options{Timeout: 20 * time.Second, Ticks: 3, Seed: 1})
+	if !res.CompileOK {
+		t.Fatalf("stage %s: %s", res.Stage, res.Error)
+	}
+	if res.Setup != "ok" {
+		t.Fatalf("setup %s: %s", res.Setup, res.Error)
+	}
+	if res.Go != "ok" && res.Go != "stopped" {
+		t.Fatalf("go %s ticks %d: %s", res.Go, res.GoTicks, res.Error)
+	}
+	if res.GoTicks < 1 {
+		t.Fatalf("go ticks %d", res.GoTicks)
+	}
+}
+
 func TestFireRuns(t *testing.T) {
 	root := modelsRoot(t)
 	path := filepath.Join(root, "library", "Sample Models", "Earth Science", "Fire.nlogox")

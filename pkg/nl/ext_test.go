@@ -395,6 +395,75 @@ end
 	if len(ev) != 1 || ev[0].Kind != "stop-instrument" || ev[0].Instrument != 56 {
 		t.Fatalf("stop-instrument: %+v", ev)
 	}
+	if _, err := vm.ExecuteLine(`sound:play-drum-later 0.4 "ACOUSTIC SNARE" 90`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ExecuteLine(`sound:play-note-expressive 0.2 "VIOLIN" 67 80 0.5 -12 40 0.8 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ExecuteLine(`sound:control-later 0.1 1 128 150`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ExecuteLine(`sound:preload ["TRUMPET" "DRUMS"]`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ExecuteLine(`sound:set-reverb true 30`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.ExecuteLine(`sound:set-reverb false 140`); err != nil {
+		t.Fatal(err)
+	}
+	ev = vm.SoundsSince(ev[len(ev)-1].Seq)
+	if len(ev) < 7 {
+		t.Fatalf("new primitives: %+v", ev)
+	}
+	if ev[0].Kind != "play-drum-later" || ev[0].Delay != 0.4 || ev[0].Drum != 38 || ev[0].Velocity != 90 {
+		t.Fatalf("play-drum-later: %+v", ev[0])
+	}
+	if ev[1].Kind != "play-note-expressive" || ev[1].Instrument != 40 || ev[1].Note != 67 || ev[1].Detune != -12 || ev[1].Mod != 40 || ev[1].Gain != 0.8 || ev[1].Channel != 1 || ev[1].At < 0 {
+		t.Fatalf("expressive: %+v", ev[1])
+	}
+	if ev[2].Kind != "control" || ev[2].Instrument != 128 || ev[2].Detune != 150 || ev[2].Channel != 1 || ev[2].Delay != 0.1 {
+		t.Fatalf("control: %+v", ev[2])
+	}
+	if ev[3].Kind != "preload" || ev[3].Instrument != 56 || ev[4].Kind != "preload" || ev[4].Drum != -1 {
+		t.Fatalf("preload: %+v %+v", ev[3], ev[4])
+	}
+	if ev[5].Kind != "set-reverb" || ev[5].Note != 1 || ev[5].Velocity != 30 {
+		t.Fatalf("reverb on: %+v", ev[5])
+	}
+	if ev[6].Kind != "set-reverb" || ev[6].Note != 0 || ev[6].Velocity != 100 {
+		t.Fatalf("reverb clamp: %+v", ev[6])
+	}
+	on, level, ok := vm.Reverb()
+	if !ok || on || level != 100 {
+		t.Fatalf("stored reverb %v %d %v", on, level, ok)
+	}
+}
+
+func TestSetVibrato(t *testing.T) {
+	vm := newTestVM(t, `
+extensions [ sound ]
+to sing
+  sound:set-vibrato true 50
+  sound:set-vibrato false 140
+end
+`, -1, 1, true, 1)
+	mustCall(t, vm, "sing")
+	ev := vm.SoundsSince(0)
+	if len(ev) != 2 || ev[0].Kind != "set-vibrato" || ev[0].Note != 1 || ev[0].Velocity != 50 {
+		t.Fatalf("on: %+v", ev)
+	}
+	if ev[1].Kind != "set-vibrato" || ev[1].Note != 0 || ev[1].Velocity != 100 {
+		t.Fatalf("clamp: %+v", ev[1])
+	}
+	on, depth, ok := vm.Vibrato()
+	if !ok || on || depth != 100 {
+		t.Fatalf("stored %v %d %v", on, depth, ok)
+	}
+	if _, err := vm.ExecuteLine(`sound:set-vibrato "no" 50`); err == nil || !strings.Contains(err.Error(), "boolean") {
+		t.Fatalf("bad switch: %v", err)
+	}
 }
 
 func mustEvalOK(t *testing.T, vm *VM, line string) {

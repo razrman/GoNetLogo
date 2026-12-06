@@ -46,7 +46,7 @@ SOFTWARE.
 
 ## Pianoroll MIDI library
 
-The Pianoroll model plays MIDI files hosted on the landing CDN at
+The Pianoroll and PianorollV2 models play MIDI files hosted on the landing CDN at
 <https://app.sapienexmachina.si/assets/midi/>. The bytes are not in this
 repository. Each group folder (`foxtrot`, `jazz`, `ragtime`, `blues`,
 `joplin`, `unclassified`) has a `manifest.json` that names its files.

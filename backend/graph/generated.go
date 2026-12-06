@@ -328,11 +328,16 @@ type ComplexityRoot struct {
 	}
 
 	SoundEvent struct {
+		At         func(childComplexity int) int
+		Channel    func(childComplexity int) int
 		Delay      func(childComplexity int) int
+		Detune     func(childComplexity int) int
 		Drum       func(childComplexity int) int
 		Duration   func(childComplexity int) int
+		Gain       func(childComplexity int) int
 		Instrument func(childComplexity int) int
 		Kind       func(childComplexity int) int
+		Mod        func(childComplexity int) int
 		Note       func(childComplexity int) int
 		Velocity   func(childComplexity int) int
 	}
@@ -2137,12 +2142,33 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.ShapeElement.Y(childComplexity), true
 
+	case "SoundEvent.at":
+		if e.complexity.SoundEvent.At == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.At(childComplexity), true
+
+	case "SoundEvent.channel":
+		if e.complexity.SoundEvent.Channel == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Channel(childComplexity), true
+
 	case "SoundEvent.delay":
 		if e.complexity.SoundEvent.Delay == nil {
 			break
 		}
 
 		return e.complexity.SoundEvent.Delay(childComplexity), true
+
+	case "SoundEvent.detune":
+		if e.complexity.SoundEvent.Detune == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Detune(childComplexity), true
 
 	case "SoundEvent.drum":
 		if e.complexity.SoundEvent.Drum == nil {
@@ -2158,6 +2184,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 
 		return e.complexity.SoundEvent.Duration(childComplexity), true
 
+	case "SoundEvent.gain":
+		if e.complexity.SoundEvent.Gain == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Gain(childComplexity), true
+
 	case "SoundEvent.instrument":
 		if e.complexity.SoundEvent.Instrument == nil {
 			break
@@ -2171,6 +2204,13 @@ func (e *executableSchema) Complexity(typeName, field string, childComplexity in
 		}
 
 		return e.complexity.SoundEvent.Kind(childComplexity), true
+
+	case "SoundEvent.mod":
+		if e.complexity.SoundEvent.Mod == nil {
+			break
+		}
+
+		return e.complexity.SoundEvent.Mod(childComplexity), true
 
 	case "SoundEvent.note":
 		if e.complexity.SoundEvent.Note == nil {
@@ -3444,22 +3484,33 @@ type Frame {
 """One MIDI event from the sound extension."""
 type SoundEvent {
   """
-  play-note, play-note-later, start-note, stop-note, stop-instrument,
-  stop-music, or play-drum. File playback is not sent to the browser.
+  play-note, play-note-later, play-note-expressive, start-note, stop-note,
+  stop-instrument, stop-music, play-drum, play-drum-later, preload, control,
+  or set-reverb. File playback is not sent to the browser.
   """
   kind: String!
-  """General MIDI program, 0-127. 0 when this event has no instrument."""
+  """General MIDI program, 0-127. 0 when this event has no instrument. A control event stores the controller number here (128 is pitch bend)."""
   instrument: Int!
-  """MIDI key, 0-127. 0 when this event has no note."""
+  """MIDI key, 0-127. 0 when this event has no note. set-reverb uses 1 for on and 0 for off."""
   note: Int!
-  """0-127. 0 when this event has no velocity."""
+  """0-127. 0 when this event has no velocity. set-reverb stores the level, 0-100."""
   velocity: Int!
   """Seconds. 0 when the note is held until stop-note."""
   duration: Float!
-  """Seconds to wait before play-note-later. 0 plays immediately."""
+  """Seconds to wait before a delayed note or control. 0 plays immediately."""
   delay: Float!
-  """General MIDI percussion note. 0 when this event is not a drum."""
+  """General MIDI percussion note. 0 when this event is not a drum. preload uses -1 for the drum kit."""
   drum: Int!
+  """Seconds on the server sound clock when the event was emitted. The client adds delay and maps that instant onto the audio clock."""
+  at: Float!
+  """MIDI channel 0-15. 0 when the event is not aimed at a channel."""
+  channel: Int!
+  """Pitch offset in cents for a note. A control event stores its value here."""
+  detune: Float!
+  """Mod wheel 0-127 at note-on. 0 when unused."""
+  mod: Float!
+  """Loudness at note-on. 1 is unity. 0 is silent."""
+  gain: Float!
 }
 
 """One turtle or patch the inspector is showing."""
@@ -8039,6 +8090,16 @@ func (ec *executionContext) fieldContext_Frame_sounds(_ context.Context, field g
 				return ec.fieldContext_SoundEvent_delay(ctx, field)
 			case "drum":
 				return ec.fieldContext_SoundEvent_drum(ctx, field)
+			case "at":
+				return ec.fieldContext_SoundEvent_at(ctx, field)
+			case "channel":
+				return ec.fieldContext_SoundEvent_channel(ctx, field)
+			case "detune":
+				return ec.fieldContext_SoundEvent_detune(ctx, field)
+			case "mod":
+				return ec.fieldContext_SoundEvent_mod(ctx, field)
+			case "gain":
+				return ec.fieldContext_SoundEvent_gain(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type SoundEvent", field.Name)
 		},
@@ -16331,6 +16392,226 @@ func (ec *executionContext) fieldContext_SoundEvent_drum(_ context.Context, fiel
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_at(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_at(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.At, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_at(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_channel(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_channel(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Channel, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_channel(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_detune(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_detune(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Detune, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_detune(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_mod(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_mod(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Mod, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_mod(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SoundEvent_gain(ctx context.Context, field graphql.CollectedField, obj *model.SoundEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_SoundEvent_gain(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (interface{}, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Gain, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_SoundEvent_gain(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SoundEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
 		},
 	}
 	return fc, nil
@@ -24860,6 +25141,31 @@ func (ec *executionContext) _SoundEvent(ctx context.Context, sel ast.SelectionSe
 			}
 		case "drum":
 			out.Values[i] = ec._SoundEvent_drum(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "at":
+			out.Values[i] = ec._SoundEvent_at(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "channel":
+			out.Values[i] = ec._SoundEvent_channel(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "detune":
+			out.Values[i] = ec._SoundEvent_detune(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mod":
+			out.Values[i] = ec._SoundEvent_mod(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "gain":
+			out.Values[i] = ec._SoundEvent_gain(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

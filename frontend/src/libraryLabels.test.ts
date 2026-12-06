@@ -32,4 +32,12 @@ test('nested folders keep their path and file names drop the model extension', (
     }),
     'Pianoroll',
   )
+  assert.equal(
+    libraryEntryLabel({
+      name: 'PianorollV2.nlogox',
+      path: 'gnl/PianorollV2.nlogox',
+      directory: false,
+    }),
+    'PianorollV2',
+  )
 })

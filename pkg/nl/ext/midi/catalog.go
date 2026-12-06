@@ -17,7 +17,7 @@ import (
 	"gonetlogo/pkg/nl/ext/sound"
 )
 
-// DefaultBase is the landing-site CDN prefix. Each Pianoroll group is
+// DefaultBase is the landing-site CDN prefix. Each Pianoroll and PianorollV2 group is
 // midi/<slug> under that prefix. A trailing slash is part of the prefix.
 const DefaultBase = "https://app.sapienexmachina.si/assets/"
 
@@ -72,7 +72,7 @@ const fetchTimeout = 20 * time.Second
 
 const groupCacheTTL = 30 * time.Second
 
-// midiGroup is one Pianoroll folder. Label is the chooser text.
+// midiGroup is one Pianoroll or PianorollV2 folder. Label is the chooser text.
 // Slug is the directory under assets/midi/.
 type midiGroup struct {
 	Label string

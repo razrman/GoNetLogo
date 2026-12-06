@@ -298,8 +298,18 @@ func (h *extHost) ImportWorld(text string) error {
 }
 
 func (h *extHost) EmitSound(kind string, instrument, note, velocity, drum int, duration, delay float64) {
+	h.EmitPerformance(kind, instrument, note, velocity, drum, 0, duration, delay, 0, 0, 1)
+}
+
+func (h *extHost) EmitPerformance(kind string, instrument, note, velocity, drum, channel int, duration, delay, detune, mod, gain float64) {
 	if h.vm == nil {
 		return
+	}
+	if channel < 0 {
+		channel = 0
+	}
+	if channel > 15 {
+		channel = 15
 	}
 	h.vm.recordSound(SoundEvent{
 		Kind:       kind,
@@ -309,5 +319,9 @@ func (h *extHost) EmitSound(kind string, instrument, note, velocity, drum int, d
 		Drum:       drum,
 		Duration:   duration,
 		Delay:      delay,
+		Channel:    channel,
+		Detune:     detune,
+		Mod:        mod,
+		Gain:       gain,
 	})
 }

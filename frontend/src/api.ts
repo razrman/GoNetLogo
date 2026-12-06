@@ -534,7 +534,7 @@ export const Frames = `
         reset
         points { x y down }
       }
-      sounds { kind instrument note velocity duration delay drum }
+      sounds { kind instrument note velocity duration delay drum at channel detune mod gain }
       inspections {
         kind
         who
