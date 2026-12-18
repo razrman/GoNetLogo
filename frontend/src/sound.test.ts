@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { performanceFor, type Performance, type SampleBank, type SampleLibrary } from './soundfont.ts'
-import { bindSoundReset, outputForContext, setSharedSoundPlayer, silenceSounds, SoundPlayer, stopTime as scheduledStop, waveFor, writeHallImpulse, type SoundEvent, type SoundOutput } from './sound.ts'
+import { bindSoundReset, outputForContext, setSharedSoundPlayer, silenceSounds, JITTER_CUSHION, SoundPlayer, stopTime as scheduledStop, waveFor, writeHallImpulse, type SoundEvent, type SoundOutput } from './sound.ts'
 
 function harness() {
   let now = 10
@@ -151,24 +151,26 @@ test('silence stops held notes and a note that has not started', () => {
 })
 
 test('emit times keep later notes spaced from the first batch', () => {
+  const C = JITTER_CUSHION
   const { player, log, setNow } = harness()
   player.handle([
     note('play-note-later', { at: 50, delay: 0.2, duration: 0.1 }),
     note('play-note-later', { at: 50.05, delay: 0.2, duration: 0.1, note: 64 }),
   ])
   const whenOf = (line: string) => Number(line.split(' ')[4])
-  assert.ok(Math.abs(whenOf(log[0]) - 10.2) < 1e-9)
-  assert.ok(Math.abs(whenOf(log[1]) - 10.25) < 1e-9)
+  assert.ok(Math.abs(whenOf(log[0]) - (10.2 + C)) < 1e-9)
+  assert.ok(Math.abs(whenOf(log[1]) - (10.25 + C)) < 1e-9)
   setNow(10.3)
   player.handle([note('play-note-later', { at: 50.4, delay: 0.2, duration: 0.1, note: 67 })])
-  assert.ok(Math.abs(whenOf(log[2]) - 10.6) < 1e-9)
+  assert.ok(Math.abs(whenOf(log[2]) - (10.6 + C)) < 1e-9)
 })
 
 test('a stalled frame does not push later notes behind the clock for good', () => {
+  const C = JITTER_CUSHION
   const { player, log, setNow } = harness()
   const whenOf = (line: string) => Number(line.split(' ')[4])
   player.handle([note('play-note-expressive', { at: 50, delay: 0.75, duration: 0.5 })])
-  assert.ok(Math.abs(whenOf(log[0]) - 10.75) < 1e-9)
+  assert.ok(Math.abs(whenOf(log[0]) - (10.75 + C)) < 1e-9)
   // The frame at server time 51 arrives 2s late, then the stream is steady.
   setNow(13)
   player.handle([note('play-note-expressive', { at: 51, delay: 0.75, duration: 5, note: 62 })])
@@ -178,10 +180,11 @@ test('a stalled frame does not push later notes behind the clock for good', () =
   // A note due while the frame was in flight still sounds, now.
   assert.equal(whenOf(starts[1]), 13)
   // Later notes stay on the original map: server 54 is audio 14 plus 0.75.
-  assert.ok(Math.abs(whenOf(starts[2]) - 14.75) < 1e-9, starts[2])
+  assert.ok(Math.abs(whenOf(starts[2]) - (14.75 + C)) < 1e-9, starts[2])
 })
 
 test('notes and drums that ended while a reconnect was pending are not replayed', () => {
+  const C = JITTER_CUSHION
   const { player, log, setNow } = harness()
   player.handle([note('play-note-expressive', { at: 10, delay: 0.5, duration: 0.5 })])
   setNow(35)
@@ -197,17 +200,52 @@ test('notes and drums that ended while a reconnect was pending are not replayed'
   assert.equal(log.filter((line) => line.startsWith('drum')).length, 0)
   // The held note starts now. The live note keeps its place on the map.
   assert.equal(Number(starts[1].split(' ')[4]), 35)
-  assert.ok(Math.abs(Number(starts[2].split(' ')[4]) - 35.5) < 1e-9)
+  assert.ok(Math.abs(Number(starts[2].split(' ')[4]) - (35.5 + C)) < 1e-9)
 })
 
 test('a stale clock map is re-anchored instead of queuing notes far ahead', () => {
+  const C = JITTER_CUSHION
   const { player, log, setNow } = harness()
   const whenOf = (line: string) => Number(line.split(' ')[4])
   player.handle([note('play-note-expressive', { at: 5, delay: 0.5, duration: 0.2 })])
   // The audio clock did not move for 30s of server time.
   setNow(10.5)
   player.handle([note('play-note-expressive', { at: 35, delay: 0.5, duration: 0.2, note: 62 })])
-  assert.ok(Math.abs(whenOf(log[1]) - 11) < 1e-9, log[1])
+  assert.ok(Math.abs(whenOf(log[1]) - (11 + C)) < 1e-9, log[1])
+})
+
+test('the opening notes are held back by the jitter cushion instead of playing on arrival', () => {
+  const { player, log } = harness()
+  player.handle([
+    note('play-note-expressive', { at: 50, delay: 0, duration: 0.5 }),
+    note('play-drum-later', { at: 50, delay: 0, drum: 36, velocity: 90 }),
+  ])
+  assert.ok(JITTER_CUSHION >= 0.15)
+  assert.ok(Math.abs(Number(log[0].split(' ')[4]) - (10 + JITTER_CUSHION)) < 1e-9, log[0])
+  assert.ok(Math.abs(Number(log[1].split(' ')[3]) - (10 + JITTER_CUSHION)) < 1e-9, log[1])
+})
+
+test('jittery frames keep short-delay notes on their scheduled time', () => {
+  const { player, log, setNow } = harness()
+  const whenOf = (line: string) => Number(line.split(' ')[4])
+  const C = JITTER_CUSHION
+  // The first frame anchors the map. Its notes start right at song time.
+  player.handle([note('play-note-expressive', { at: 50, delay: 0, duration: 0.5 })])
+  // Later frames arrive 150ms later than the anchoring frame did. Each
+  // carries a note with only 50ms of delay, as after a pause or tempo change.
+  const late = 0.15
+  setNow(10.5 + late)
+  player.handle([note('play-note-expressive', { at: 50.5, delay: 0.05, duration: 0.5, note: 62 })])
+  setNow(11 + late)
+  player.handle([note('play-note-expressive', { at: 51, delay: 0.05, duration: 0.5, note: 64 })])
+  const starts = log.filter((line) => line.startsWith('start'))
+  assert.equal(starts.length, 3)
+  // Neither late frame clamps its note to arrival: both keep the spacing
+  // of their emit times, 0.5s apart, offset by the cushion.
+  assert.ok(Math.abs(whenOf(starts[1]) - (10.55 + C)) < 1e-9, starts[1])
+  assert.ok(Math.abs(whenOf(starts[2]) - (11.05 + C)) < 1e-9, starts[2])
+  assert.ok(whenOf(starts[1]) > 10.5 + late)
+  assert.ok(whenOf(starts[2]) > 11 + late)
 })
 
 test('a channel control reaches the note that is still scheduled', () => {

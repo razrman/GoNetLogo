@@ -37,6 +37,7 @@ func TestGoNetLogoModelsLoadBesideStockLibrary(t *testing.T) {
 		"gnl/Kelly Criterion.nlogox": false,
 		"gnl/Pianoroll.nlogox":       false,
 		"gnl/PianorollV2.nlogox":     false,
+		"gnl/PianorollV3.nlogox":     false,
 	}
 	for _, entry := range gnl.Entries {
 		if entry.Directory {

@@ -57,7 +57,7 @@ func (vm *VM) recordSound(ev SoundEvent) {
 		vm.vibratoDepth = clampPercent(ev.Velocity)
 	}
 	vm.sounds = append(vm.sounds, ev)
-	// A 0.75s lookahead plus controller traffic can burst well past a
+	// A 1.5s lookahead plus controller traffic can burst well past a
 	// couple of hundred events when a frame is late. 4096 keeps a dense
 	// passage and a reschedule without dropping the notes the client
 	// has not seen yet.

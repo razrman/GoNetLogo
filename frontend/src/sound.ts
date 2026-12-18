@@ -272,6 +272,15 @@ const MAX_EXCESS_LEAD = 1.5
 // that is later than this is a late echo, not music.
 const LATE_DRUM = 0.25
 
+// JITTER_CUSHION is a fixed playback cushion added when the clock map is
+// anchored. The first event used to be placed exactly on arrival, so a
+// note with little delay (the opening notes, or notes re-sent right after
+// a pause or tempo change) had no slack: any frame that arrived later than
+// the anchoring one landed after its due time and was clamped to now.
+// Holding playback this far behind arrival gives every note that much
+// extra slack, on top of the model's own scheduling lookahead.
+export const JITTER_CUSHION = 0.2
+
 class Transport {
   private offset: number | null = null
 
@@ -286,11 +295,11 @@ class Transport {
   intended(at: number | undefined, delay: number, audioNow: number): number {
     const wait = Math.max(0, delay)
     if (at == null || !Number.isFinite(at)) return audioNow + wait
-    if (this.offset == null) this.offset = audioNow - at
+    if (this.offset == null) this.offset = audioNow + JITTER_CUSHION - at
     let start = at + wait + this.offset
-    if (start - audioNow - wait > MAX_EXCESS_LEAD) {
-      this.offset = audioNow - at
-      start = audioNow + wait
+    if (start - audioNow - wait > MAX_EXCESS_LEAD + JITTER_CUSHION) {
+      this.offset = audioNow + JITTER_CUSHION - at
+      start = audioNow + JITTER_CUSHION + wait
     }
     return start
   }
