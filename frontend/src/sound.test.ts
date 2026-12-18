@@ -807,3 +807,57 @@ test('cancelling an unstarted future look-ahead note stops source and lfo and di
   out.setVibrato?.(true, 100)
   assert.equal(fake.calls.slice(callsAfterCancel).filter((line) => line.includes('target')).length, 0)
 })
+
+function envEventsBefore(events: Ev[], at: number): Ev[] {
+  return events.filter((event) => event.t < at - 1e-9)
+}
+
+test('a same-pitch retrigger inside the lookahead cuts the earlier note at the new start, not now', () => {
+  const fake = fakeAudio()
+  fake.ctx.currentTime = 0
+  const out = outputForContext(fake.ctx)
+  const player = new SoundPlayer(out, () => fake.ctx.currentTime)
+  // Both notes are scheduled ahead: note 1 at 0.25, the repeat at 0.50.
+  player.handle([note('play-note-expressive', { delay: 0.25, duration: 0.5, note: 60 })])
+  const first = fake.gains[0].gain
+  const planned = first.events.map((event) => ({ ...event }))
+  player.handle([note('play-note-expressive', { delay: 0.5, duration: 0.3, note: 60 })])
+
+  // Note 1 was not killed: its envelope before 0.50 is exactly as planned.
+  assert.deepEqual(envEventsBefore(first.events, 0.5), envEventsBefore(planned, 0.5))
+  assert.ok(envEventsBefore(planned, 0.5).some((event) => event.v > 0.05))
+  // It is held at 0.50 and fades to zero right after.
+  const hold = first.events.find((event) => event.kind === 'hold' && Math.abs(event.t - 0.5) < 1e-9)
+  assert.ok(hold, JSON.stringify(first.events))
+  assert.ok(hold.v > 0.05)
+  const fade = first.events.find((event) => event.kind === 'lin' && event.v === 0 && event.t > 0.5 && event.t <= 0.5 + 0.02)
+  assert.ok(fade, JSON.stringify(first.events))
+  assert.equal(gainJumps(first.events), false)
+  assert.equal(fake.sources[0].disconnected, false)
+  // The repeat itself is untouched (program 56 also starts a vibrato LFO per note).
+  const repeat = fake.sources.filter((s) => s.startAt === 0.5)
+  assert.equal(repeat.length, 2)
+  assert.ok(repeat.every((s) => !s.disconnected))
+
+  // An explicit stop still cancels an unstarted future note right away.
+  player.silence()
+  assert.ok(repeat.every((s) => s.disconnected))
+  // The repeat's envelope is silenced from now, not from its later start.
+  const second = fake.gains[6].gain
+  assert.ok(second.events.some((event) => event.kind === 'set' && event.v === 0 && event.t === 0))
+})
+
+test('a same-tick duplicate of an unstarted note is still cancelled immediately', () => {
+  const fake = fakeAudio()
+  fake.ctx.currentTime = 0
+  const out = outputForContext(fake.ctx)
+  const player = new SoundPlayer(out, () => fake.ctx.currentTime)
+  player.handle([
+    note('play-note-expressive', { delay: 0.5, duration: 0.3, note: 60 }),
+    note('play-note-expressive', { delay: 0.5, duration: 0.3, note: 60 }),
+  ])
+  // Each note is a source plus its vibrato LFO.
+  assert.equal(fake.sources.length, 4)
+  assert.ok(fake.sources.slice(0, 2).every((s) => s.disconnected))
+  assert.ok(fake.sources.slice(2).every((s) => !s.disconnected))
+})

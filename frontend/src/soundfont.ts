@@ -214,6 +214,8 @@ export type SampleLibrary = {
 export type SampleStop = (() => void) & {
   control?: (controller: number, value: number, when: number) => void
   fade?: (seconds: number) => void
+  onEnded?: (cb: () => void) => void
+  cutAt?: (at: number) => void
 }
 
 export type SampleOutputDeps = {
@@ -483,6 +485,14 @@ export function createSampleOutput(deps: SampleOutputDeps): SampleOutputDeps['sy
       if (ready === null) return deps.synth.startNote(program, key, vel, sched)
       let generation = 0
       let stopCurrent: SampleStop = deps.synth.startNote(program, key, vel, sched)
+      let pendingCut: number | null = null
+      const endListeners: Array<() => void> = []
+      const watchEnd = (voice: SampleStop) => {
+        voice.onEnded?.(() => {
+          if (voice === stopCurrent) for (const cb of endListeners.splice(0)) cb()
+        })
+      }
+      watchEnd(stopCurrent)
       const mine = generation
       void loadInstrument(program).then((bank) => {
         if (generation !== mine || !bank || !regionFor(bank.regions, key)) return
@@ -497,6 +507,8 @@ export function createSampleOutput(deps: SampleOutputDeps): SampleOutputDeps['sy
         }
         const prev = stopCurrent
         stopCurrent = next
+        watchEnd(next)
+        if (pendingCut != null) next.cutAt?.(pendingCut)
         prev()
       })
       // The bank is usually still loading, so this wrapper is what the
@@ -516,6 +528,20 @@ export function createSampleOutput(deps: SampleOutputDeps): SampleOutputDeps['sy
             if (stopCurrent.fade) stopCurrent.fade(seconds)
             else stopCurrent()
             stopCurrent = () => {}
+          },
+          cutAt(at: number) {
+            if (at <= (sched?.when ?? Number.NEGATIVE_INFINITY) + 0.001) {
+              // Cancelled before it starts: a sample that loads later must not revive it.
+              generation += 1
+              stopCurrent()
+              return
+            }
+            pendingCut = pendingCut == null ? at : Math.min(pendingCut, at)
+            if (stopCurrent.cutAt) stopCurrent.cutAt(at)
+            else stopCurrent()
+          },
+          onEnded(cb: () => void) {
+            endListeners.push(cb)
           },
         },
       )

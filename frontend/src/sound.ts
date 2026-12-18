@@ -41,6 +41,9 @@ export type StopFn = (() => void) & {
   control?: (controller: number, value: number, when: number) => void
   fade?: (seconds: number) => void
   onEnded?: (cb: () => void) => void
+  // cutAt fades the voice out from a later time on the audio clock, so a
+  // retrigger scheduled ahead lets the earlier note play until then.
+  cutAt?: (at: number) => void
 }
 
 export interface SoundOutput {
@@ -113,18 +116,32 @@ export class SoundPlayer {
       gone = true
       remove()
       raw()
-    }, { control: raw.control, fade: raw.fade, onEnded: raw.onEnded })
+    }, {
+      control: raw.control,
+      fade: raw.fade,
+      onEnded: raw.onEnded,
+      cutAt: raw.cutAt && ((at: number) => {
+        if (!gone) raw.cutAt?.(at)
+      }),
+    })
     const tracked = typeof raw.onEnded === 'function'
     raw.onEnded?.(remove)
     this.slots.push({ stop: wrapped, when, until, channel, instrument, note, tracked })
   }
 
-  // cutOverlapping stops an earlier voice of this pitch only when the new
+  // cutOverlapping ends an earlier voice of this pitch only when the new
   // note would sound at the same time. A later note that is merely inside
   // the lookahead must not cancel one that has not started yet.
+  // Notes are scheduled ahead, so the earlier voice is cut at the new
+  // note's start, not now: it keeps its attack and body until then. Only
+  // a voice that starts at or after the new note (a same-tick duplicate)
+  // is cancelled outright.
   private cutOverlapping(instrument: number, note: number, when: number, until: number): void {
     const hit = this.slots.filter((slot) => slot.instrument === instrument && slot.note === note && when < slot.until && slot.when < until)
-    for (const slot of hit) slot.stop()
+    for (const slot of hit) {
+      if (slot.stop.cutAt && when > slot.when + 0.001) slot.stop.cutAt(when)
+      else slot.stop()
+    }
   }
 
   private stopPitch(instrument: number, note: number): void {
@@ -653,6 +670,9 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
     shaped.source.addEventListener('ended', cleanup, { once: true })
   }
 
+  // A cut scheduled for a later time. An immediate stop still overrides it.
+  let cutFrom: number | null = null
+
   const finish = (seconds: number) => {
     if (done) return
     done = true
@@ -661,7 +681,11 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
     let end = t
     try {
       if (audible) end = rampToSilence(shaped.env.gain, t, seconds)
-      else {
+      else if (cutFrom != null && cutFrom > t) {
+        // Drop the fade planned for the later cut, keep what came before.
+        shaped.env.gain.cancelScheduledValues(cutFrom)
+        shaped.env.gain.setValueAtTime(0, t)
+      } else {
         shaped.env.gain.cancelScheduledValues(t)
         shaped.env.gain.setValueAtTime(0, t)
       }
@@ -705,6 +729,46 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
       shaped.vib.depth.gain.setTargetAtTime(vibratoAmount(shaped.vib), when, 0.03)
     }
   }
+  stop.cutAt = (at: number) => {
+    if (done || cleaned) return
+    const t = ctx.currentTime
+    const cut = Math.max(t, at)
+    // At or before this voice's own start there is nothing to keep.
+    if (cut <= shaped.when + 0.001) {
+      finish(CLICK_FREE)
+      return
+    }
+    if (cutFrom != null && cutFrom <= cut) return
+    cutFrom = cut
+    try {
+      const param = shaped.env.gain
+      // Hold the level the envelope has at the cut, then fade. Events
+      // before the cut (attack, decay, the note's own release) stay.
+      if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(cut)
+      else {
+        param.cancelScheduledValues(cut)
+        param.setValueAtTime(param.value, cut)
+      }
+      param.linearRampToValueAtTime(0, cut + CLICK_FREE)
+    } catch {
+      // the node is already gone
+    }
+    // The release plan already scheduled a stop; a source can be stopped
+    // only once, so this earlier stop applies only when none was set.
+    const stopAt = cut + 2 * CLICK_FREE
+    try {
+      shaped.source.stop(stopAt)
+    } catch {
+      // stop was already scheduled after the release ramp
+    }
+    if (shaped.lfo) {
+      try {
+        shaped.lfo.stop(stopAt)
+      } catch {
+        // the lfo already stops after the release
+      }
+    }
+  }
   stop.onEnded = (cb: () => void) => {
     if (cleaned) cb()
     else endListeners.push(cb)
@@ -743,7 +807,7 @@ function webAudioOutput(ctx: AudioContext | null, library?: SampleLibrary): Soun
     const wrapped: StopFn = Object.assign(() => {
       removeFromPool()
       inner()
-    }, { control: inner.control, fade: inner.fade, onEnded: inner.onEnded })
+    }, { control: inner.control, fade: inner.fade, onEnded: inner.onEnded, cutAt: inner.cutAt })
     inner.onEnded?.(removeFromPool)
     pool[pool.length - 1].handle = wrapped
     return wrapped
