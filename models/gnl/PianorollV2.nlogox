@@ -469,8 +469,10 @@ to refresh-roll
     let n item i song-notes
     let ends (item 0 n) + (item 1 n)
     if ends >= song-time and not item i spawned [
-      ;; xcor is the MIDI pitch minus 21, so 0 is the left edge and 127 the right.
-      if item 2 n >= 0 and item 2 n <= 127 [ spawn-bar i n ]
+      ;; xcor is the MIDI pitch minus 21, so A0 (21) is the left edge and
+      ;; C8 (108) the right. Notes outside the 88 keys still play, but they
+      ;; have no key, so no bar is made for them.
+      if item 2 n >= 21 and item 2 n <= 108 [ spawn-bar i n ]
       set spawned replace-item i spawned true
     ]
     set i i + 1
@@ -520,7 +522,7 @@ to light-keys
   draw-keyboard
   ask bars [
     if start-sec <= song-time and song-time < start-sec + dur-sec [
-      ask patches with [pxcor = [xcor] of myself and pycor <= 4] [
+      ask patches with [pxcor = [xcor] of myself and pycor >= 0 and pycor <= 4] [
         set pcolor [color] of myself
       ]
     ]
@@ -611,8 +613,9 @@ end
 
 to draw-keyboard
   ask patches [
-    ifelse pxcor > key-max [
-      set pcolor black
+    ifelse pycor < 0 [
+      ;; The pedal floor under the keys.
+      set pcolor 2
     ] [
       ifelse pycor <= 4 [
         ifelse black-key? (pxcor + 21) and pycor >= 2
@@ -625,96 +628,39 @@ to draw-keyboard
   ]
 end
 
-to-report key-max
-  report 106
-end
-
-to-report sustain-col
-  report 108
-end
-
+;; The three pedals sit on the floor below the keyboard, as on a real
+;; piano: soft on the left, sostenuto in the middle, sustain on the right.
 to-report soft-col
-  report 109
+  report 22
 end
 
 to-report sost-col
-  report 110
+  report 43
 end
 
-to-report song-has-pedals?
-  report is-list? song-pedals and not empty? song-pedals
+to-report sustain-col
+  report 65
 end
 
 to label-pedals
-  ifelse song-has-pedals? [
-    ask patch sustain-col 0 [ set plabel "sus" set plabel-color white ]
-    ask patch soft-col 0 [ set plabel "soft" set plabel-color white ]
-    ask patch sost-col 0 [ set plabel "sos" set plabel-color white ]
-  ] [
-    ask patches with [pxcor > key-max] [ set plabel "" ]
-  ]
+  ask patch soft-col min-pycor [ set plabel "Soft" set plabel-color 8 ]
+  ask patch sost-col min-pycor [ set plabel "Sostenuto" set plabel-color 8 ]
+  ask patch sustain-col min-pycor [ set plabel "Sustain" set plabel-color 8 ]
 end
 
-;; The pedal columns sit to the right of MIDI 127. Falling spans scroll
-;; with the roll. The five key rows change only when a pedal presses or lifts.
 to draw-pedal-strip
-  if not song-has-pedals? [ stop ]
-  foreach [108 109 110] [ col ->
-    let y 5
-    while [y <= max-pycor] [
-      ask patch col y [ set pcolor black ]
-      set y y + 1
-    ]
-  ]
-  paint-pedal "sustain" sustain-col green
-  paint-pedal "soft" soft-col cyan
-  paint-pedal "sostenuto" sost-col orange
-  let live ""
-  if pedal-down-now? "sustain" [ set live word live "s" ]
-  if pedal-down-now? "soft" [ set live word live "f" ]
-  if pedal-down-now? "sostenuto" [ set live word live "o" ]
-  if live = pedal-shown [ stop ]
-  set pedal-shown live
-  paint-pedal-keys "sustain" sustain-col green
-  paint-pedal-keys "soft" soft-col cyan
-  paint-pedal-keys "sostenuto" sost-col orange
+  paint-pedal "soft" soft-col
+  paint-pedal "sostenuto" sost-col
+  paint-pedal "sustain" sustain-col
 end
 
-to paint-pedal [kind col paint]
-  if not is-list? song-pedals [ stop ]
-  foreach song-pedals [ span ->
-    if item 2 span = kind [
-      let t0 item 0 span
-      let t1 item 1 span
-      if t1 >= song-time and t0 <= song-time + horizon-sec [
-        let y0 time-y t0
-        let y1 time-y t1
-        if y0 < 5 [ set y0 5 ]
-        if y1 > max-pycor [ set y1 max-pycor ]
-        if y1 >= y0 [
-          let y floor y0
-          let yend floor y1
-          while [y <= yend] [
-            if y >= 5 and y <= max-pycor [
-              ask patch col y [ set pcolor paint ]
-            ]
-            set y y + 1
-          ]
-        ]
-      ]
-    ]
-  ]
-end
-
-to paint-pedal-keys [kind col paint]
+;; A pedal is a small brass foot. It turns bright yellow while it is down.
+to paint-pedal [kind col]
   let down? pedal-down-now? kind
-  let y 0
-  while [y <= 4] [
-    ask patch col y [
-      ifelse down? [ set pcolor paint ] [ set pcolor black ]
-    ]
-    set y y + 1
-  ]
+  let shade ifelse-value down? [ yellow ] [ 43 ]
+  ask patches with [pycor = -2 and pxcor = col] [ set pcolor shade ]
+  ask patches with [pycor = -3 and abs (pxcor - col) <= 1] [ set pcolor shade ]
+  ask patches with [pycor = -4 and abs (pxcor - col) <= 1] [ set pcolor ifelse-value down? [ yellow - 1 ] [ 42 ] ]
 end
 
 to-report pedal-down-now? [kind]
@@ -785,7 +731,7 @@ end
 ; PianorollV2 was written for GoNetLogo.
 ]]></code>
   <widgets>
-    <view x="360" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="0" height="345" showTickCounter="true" patchSize="5.0" fontSize="10" wrappingAllowedY="false" width="660" tickCounterLabel="ticks" maxPycor="68" updateMode="1" maxPxcor="110" minPxcor="-21"></view>
+    <view x="360" wrappingAllowedX="false" y="10" frameRate="30.0" minPycor="-6" height="375" showTickCounter="true" patchSize="5.0" fontSize="10" wrappingAllowedY="false" width="440" tickCounterLabel="ticks" maxPycor="68" updateMode="1" maxPxcor="87" minPxcor="0"></view>
     <button x="8" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="108" display="setup">setup</button>
     <button x="122" y="10" height="36" disableUntilTicks="true" forever="true" kind="Observer" width="108" display="play">go</button>
     <button x="236" y="10" height="36" disableUntilTicks="false" forever="false" kind="Observer" width="110" display="pause">pause</button>
@@ -1074,15 +1020,15 @@ end
     </chooser>
     <monitor x="8" precision="2" y="736" height="40" fontSize="11" width="164" display="song time">song-time</monitor>
     <monitor x="180" precision="0" y="736" height="40" fontSize="11" width="166" display="notes">note-count</monitor>
-    <monitor x="360" precision="0" y="360" height="168" fontSize="11" width="640" display="tracks">track-summary</monitor>
-    <note x="360" y="536" backgroundDark="0" fontSize="11" width="640" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
+    <monitor x="360" precision="0" y="390" height="168" fontSize="11" width="640" display="tracks">track-summary</monitor>
+    <note x="360" y="566" backgroundDark="0" fontSize="11" width="640" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Setup fills the file menu from the folder. Pick a file to load it.
 Play runs until the last note ends, then stops. Play again to restart.
 Each track with notes is one line, in that track's color. A song with one track does not need the track menu.</note>
   </widgets>
   <info><![CDATA[
 ## WHAT IS IT?
 
-PianorollV2 loads a General MIDI file and plays it as a falling-note piano roll. Colored bars drop onto a keyboard with one key for every MIDI pitch, 0 through 127. A key lights up in the note's color while it sounds. Each track has its own color.
+PianorollV2 loads a General MIDI file and plays it as a falling-note piano roll. Colored bars drop onto an 88-key piano keyboard, MIDI 21 (A0) through 108 (C8). Notes outside that range still play but are not drawn. A key lights up in the note's color while it sounds. Each track has its own color.
 
 The files are public domain piano rolls and scores published in 1930 or earlier, from pianorollmusic.org and the Mutopia Project. Setup fills the folder menu from the CDN group list. The built-in fallback is fox trot, jazz, ragtime, blues, Joplin, and unclassified. The model uses the sound extension for playback and the midi extension to read the file.
 
@@ -1100,7 +1046,7 @@ Playback follows the clock. `go` adds the time since the previous tick, scaled b
 
 Loading a song preloads the soundfont banks it uses, including the drum kit, so the first notes are samples rather than the oscillator. Reverb is a hall on the shared output. The switch turns it off (fully dry) and the level slider sets the wet mix. Both are sent with `sound:set-reverb` when they change. Vibrato scales each voice's LFO. Depth 50 keeps the soundfont's own depth, 0 removes it, and 100 doubles it. Off means no LFO at all. The mod wheel still adds vibrato while the switch is on. `sound:set-vibrato` sends the change, including to notes that are already sounding.
 
-When the file uses the sustain, soft, or sostenuto pedal, the track list marks that track and a narrow strip on the right of the roll lights up. Sustain is green, soft is cyan, and sostenuto is orange. Upcoming pedal spans fall with the notes. A song with no pedals leaves the strip dark.
+When the file uses the sustain, soft, or sostenuto pedal, the track list marks that track and the matching pedal below the keyboard lights up. The pedals are drawn as brass feet: soft on the left, sostenuto in the middle, and sustain on the right. A pedal that is down turns bright yellow.
 
 The tracks monitor names the instrument that will play on each track, one track per line: color, track number, instrument, channel, and note count. A track override wins, then the instrument menu, then the program in the file. Channel 9 stays the drum kit unless you override it. When the instrument you hear is not the one stored in the file, the file's program is shown in parentheses. Tracks with no notes are left out. The monitor updates when you change the instrument menu or a track override. Extra lines scroll inside the monitor.
 
@@ -1114,7 +1060,7 @@ Play is a forever button. Press it again to stop the loop, or press pause to sil
 
 The instrument menu changes every track that is still "from file". The track menu is for a song with more than one track that has notes. Pick the track, then pick its instrument. That choice applies at once, and the tracks monitor shows it on its own line. A one-track song labels that track `(only track)`.
 
-The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter. Reverb starts on, at level 30. Turn it off for a dry mix. Vibrato starts on, at depth 50, which is the soundfont's own amount. The three columns to the right of the keyboard are the pedal strip.
+The speed slider in the toolbar is the frame rate. Leave it near the middle. Musical time does not follow the tick counter. Reverb starts on, at level 30. Turn it off for a dry mix. Vibrato starts on, at depth 50, which is the soundfont's own amount. The three pedals below the keyboard are soft, sostenuto, and sustain.
 
 The folder menu comes from `assets/midi/manifest.json` (`midi:groups`). The first group is selected at setup. Each group's files come from `assets/midi/<slug>/manifest.json`. If the group list cannot be fetched, the menu is fox trot, jazz, ragtime, blues, Joplin, and unclassified, in that order. A missing file manifest uses a short built-in list for that group. `scripts/upload-midi-manifest.sh` rebuilds one group's file list and refreshes the group menu from the bucket folders, keeping labels already in the menu.
 
@@ -1122,7 +1068,7 @@ The folder menu comes from `assets/midi/manifest.json` (`midi:groups`). The firs
 
 ## NETLOGO FEATURES
 
-The view updates on ticks, so each `go` is one frame. Notes are scheduled from `timer`, so the music stays in time when a frame is late. Bars are turtles created inside the visible window. The keyboard is patches: white keys are white, black keys are black on the upper rows, and a sounding key takes the note's color.
+The view updates on ticks, so each `go` is one frame. Notes are scheduled from `timer`, so the music stays in time when a frame is late. Bars are turtles created inside the visible window. The keyboard is patches: 88 keys from A0 to C8, white keys white, black keys black on the upper rows, and a sounding key takes the note's color. The pedals are patches on the floor below the keys.
 
 ## RELATED MODELS
 

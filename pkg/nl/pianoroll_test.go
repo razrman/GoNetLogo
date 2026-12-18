@@ -557,7 +557,9 @@ func TestPianorollStopsAtEnd(t *testing.T) {
 }
 
 func TestPianorollFitsEveryMidiPitch(t *testing.T) {
-	// Pitch is xcor = note - 21, so MIDI 0 and 127 sit on the side patches.
+	// The keyboard is the 88 piano keys, MIDI 21 (A0) to 108 (C8), with
+	// xcor = note - 21. MIDI 0, 10, and 127 are outside it: they still
+	// play, but they get no bar and must not cause an out-of-world error.
 	// A note whose start is exactly the look-ahead horizon used to map to
 	// max-pycor + 0.5, which is outside the world. A long note reaches
 	// past that edge and has to be clipped there.
@@ -591,7 +593,7 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 
 	model := loadModel(t, "gnl/PianorollV2.nlogox")
 	v := model.View
-	if v.MinPxcor != -21 || v.MaxPxcor != 110 || v.MinPycor != 0 || v.MaxPycor != 68 || v.PatchSize != 5 || v.W != 660 || v.H != 345 {
+	if v.MinPxcor != 0 || v.MaxPxcor != 87 || v.MinPycor != -6 || v.MaxPycor != 68 || v.PatchSize != 5 || v.W != 440 || v.H != 375 {
 		t.Fatalf("world %+v", v)
 	}
 	if v.MaxPxcor-v.MinPxcor+1 > 256 || v.MaxPycor-v.MinPycor+1 > 256 {
@@ -624,17 +626,17 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 	if _, err := vm.Call("refresh-roll"); err != nil {
 		t.Fatalf("horizon: %v\n%s", err, vm.Output())
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = -21]")); got != "1" {
-		t.Fatalf("MIDI 0 bars %s", got)
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor < 0]")); got != "0" {
+		t.Fatalf("bars left of A0: %s", got)
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = 23]")); got != "1" {
 		t.Fatalf("MIDI 44 bars %s output %q", got, vm.Output())
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = 106]")); got != "1" {
-		t.Fatalf("MIDI 127 bars %s", got)
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor > 87]")); got != "0" {
+		t.Fatalf("bars right of C8: %s", got)
 	}
-	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor = -11]")); got != "1" {
-		t.Fatalf("MIDI 10 bars %s", got)
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars")); got != "1" {
+		t.Fatalf("bars %s, want only the MIDI 44 bar", got)
 	}
 	if got := strings.TrimSpace(mustEval(t, vm, "max [ycor] of bars >= max-pycor + 0.5")); got != "false" {
 		t.Fatalf("a bar crossed the top edge: %s", got)
@@ -646,16 +648,26 @@ func TestPianorollFitsEveryMidiPitch(t *testing.T) {
 	if _, err := vm.Call("refresh-roll"); err != nil {
 		t.Fatalf("short look-ahead: %v (top was %s)", err, top)
 	}
-	// MIDI 2 is D, a white key. MIDI 1 is C#, black on the upper rows.
-	// The bottom row of every key stays white, including MIDI 127.
-	white := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch -19 3"))
-	black := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch -20 3"))
+	// MIDI 23 (B0) is a white key at x 2. MIDI 22 (A#0) is black on the upper rows.
+	// The bottom row of every key stays white, including MIDI 108 (C8) at x 87.
+	white := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch 2 3"))
+	black := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch 1 3"))
 	if black != "0" || white == "0" {
 		t.Fatalf("keyboard colors D %s C# %s", white, black)
 	}
-	high := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch 106 0"))
+	high := strings.TrimSpace(mustEval(t, vm, "[pcolor] of patch 87 0"))
 	if high == "0" {
-		t.Fatalf("MIDI 127 key pcolor %s", high)
+		t.Fatalf("MIDI 108 key pcolor %s", high)
+	}
+	// The pedals are labelled on the floor below the keys.
+	for _, want := range []struct {
+		x     int
+		label string
+	}{{22, "Soft"}, {43, "Sostenuto"}, {65, "Sustain"}} {
+		got := strings.TrimSpace(mustEval(t, vm, fmt.Sprintf("[plabel] of patch %d min-pycor", want.x)))
+		if got != want.label {
+			t.Fatalf("pedal label at x %d: %q, want %q", want.x, got, want.label)
+		}
 	}
 }
 
@@ -882,5 +894,110 @@ func TestPianorollV2AudioBufferAndSingleTimerRead(t *testing.T) {
 		if math.Abs((mark-song)-gap0) > 1e-6 {
 			t.Fatalf("song-time drifted from the clock: gap %.9f, want %.9f", mark-song, gap0)
 		}
+	}
+}
+
+func TestPianorollV2PedalsBelowKeyboardAndOutOfRangeNotes(t *testing.T) {
+	// Notes below A0 (MIDI 21) and above C8 (MIDI 108) plus a sustain
+	// press from 0.5s to 1.5s and a soft press from 1s to 2s.
+	body := midiFile(0, 480, midiTrack(
+		midiEv{0, []byte{0x90, 5, 90}},
+		midiEv{0, []byte{0x90, 21, 90}},
+		midiEv{0, []byte{0x90, 108, 90}},
+		midiEv{0, []byte{0x90, 120, 90}},
+		midiEv{480, []byte{0xB0, 64, 127}},
+		midiEv{480, []byte{0xB0, 67, 127}},
+		midiEv{480, []byte{0xB0, 64, 0}},
+		midiEv{480, []byte{0x80, 5, 0}},
+		midiEv{0, []byte{0x80, 21, 0}},
+		midiEv{0, []byte{0x80, 108, 0}},
+		midiEv{0, []byte{0x80, 120, 0}},
+		midiEv{480, []byte{0xB0, 67, 0}},
+		midiEv{960, []byte{0xFF, 0x2F, 0x00}},
+	))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/midi/foxtrot/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["edges.mid"]}`))
+		case "/assets/midi/foxtrot/edges.mid":
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+	model := loadModel(t, "gnl/PianorollV2.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatalf("setup: %v\n%s", err, vm.Output())
+	}
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/edges.mid")); err != nil {
+		t.Fatalf("load: %v\n%s", err, vm.Output())
+	}
+	pedals := strings.TrimSpace(mustEval(t, vm, "song-pedals"))
+	t.Logf("pedals %s", pedals)
+	if !strings.Contains(pedals, "sustain") || !strings.Contains(pedals, "soft") {
+		t.Fatalf("song-pedals %s", pedals)
+	}
+	seq := vm.SoundSeq()
+	for _, song := range []float64{0, 0.6, 1.2, 1.6, 2.5} {
+		if _, err := vm.ExecuteLine(fmt.Sprintf("set song-time %.2f", song)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := vm.Call("refresh-roll"); err != nil {
+			t.Fatalf("refresh-roll at %.2f: %v\n%s", song, err, vm.Output())
+		}
+		if _, err := vm.Call("play-due"); err != nil {
+			t.Fatalf("play-due at %.2f: %v\n%s", song, err, vm.Output())
+		}
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "count bars with [xcor < 0 or xcor > 87]")); got != "0" {
+		t.Fatalf("bars outside the 88 keys: %s", got)
+	}
+	played := map[int]bool{}
+	for _, ev := range vm.SoundsSince(seq) {
+		if ev.Kind == "play-note-expressive" {
+			played[ev.Note] = true
+		}
+	}
+	for _, n := range []int{5, 21, 108, 120} {
+		if !played[n] {
+			t.Errorf("note %d was not scheduled to play", n)
+		}
+	}
+
+	// Pedal colors: yellow (45) while down, brass (43) while up.
+	colorAt := func(song float64, x int) string {
+		if _, err := vm.ExecuteLine(fmt.Sprintf("set song-time %.2f", song)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := vm.Call("refresh-roll"); err != nil {
+			t.Fatalf("refresh-roll: %v\n%s", err, vm.Output())
+		}
+		return strings.TrimSpace(mustEval(t, vm, fmt.Sprintf("[pcolor] of patch %d -3", x)))
+	}
+	if got := colorAt(0.2, 65); got != "43" {
+		t.Errorf("sustain before press: %s", got)
+	}
+	if got := colorAt(1.0, 65); got != "45" {
+		t.Errorf("sustain while down: %s", got)
+	}
+	if got := colorAt(0.9, 22); got != "43" {
+		t.Errorf("soft before press: %s", got)
+	}
+	if got := colorAt(1.2, 22); got != "45" {
+		t.Errorf("soft while down: %s", got)
+	}
+	if got := colorAt(1.6, 65); got != "43" {
+		t.Errorf("sustain after release: %s", got)
+	}
+	if got := colorAt(1.2, 43); got != "43" {
+		t.Errorf("sostenuto unused: %s", got)
 	}
 }
