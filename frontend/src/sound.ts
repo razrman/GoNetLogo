@@ -17,6 +17,7 @@ import {
   type NoteSched,
   type Performance,
   type SampleBank,
+  type SampleLibrary,
   type SampleMods,
   type SampleRegion,
 } from './soundfont.ts'
@@ -39,6 +40,10 @@ export type SoundEvent = {
 export type StopFn = (() => void) & {
   control?: (controller: number, value: number, when: number) => void
   fade?: (seconds: number) => void
+  onEnded?: (cb: () => void) => void
+  // cutAt fades the voice out from a later time on the audio clock, so a
+  // retrigger scheduled ahead lets the earlier note play until then.
+  cutAt?: (at: number) => void
 }
 
 export interface SoundOutput {
@@ -57,6 +62,13 @@ type Slot = {
   channel: number
   instrument: number
   note: number
+  tracked: boolean
+}
+
+type DrumSlot = {
+  stop: StopFn
+  when: number
+  tracked: boolean
 }
 
 // Twelve notes of one program may sound at once. A further one steals the
@@ -66,7 +78,7 @@ export const VOICES_PER_PROGRAM = 12
 
 export class SoundPlayer {
   private slots: Slot[] = []
-  private drums: StopFn[] = []
+  private drums: DrumSlot[] = []
   private out: SoundOutput
   private now: () => number
   private transport = new Transport()
@@ -86,26 +98,50 @@ export class SoundPlayer {
   silence(): void {
     for (const slot of this.slots.slice()) slot.stop()
     this.slots = []
-    for (const stop of this.drums.splice(0)) stop()
+    for (const drum of this.drums.splice(0)) drum.stop()
+  }
+
+  private prune(now: number): void {
+    this.slots = this.slots.filter((slot) => (slot.tracked ? slot.until + 10 >= now : slot.until >= now))
+    this.drums = this.drums.filter((drum) => (drum.tracked ? drum.when + 10 >= now : drum.when + 2 >= now))
   }
 
   private keep(raw: StopFn, when: number, until: number, channel: number, instrument: number, note: number): void {
     let gone = false
+    const remove = () => {
+      this.slots = this.slots.filter((slot) => slot.stop !== wrapped)
+    }
     const wrapped: StopFn = Object.assign(() => {
       if (gone) return
       gone = true
-      this.slots = this.slots.filter((slot) => slot.stop !== wrapped)
+      remove()
       raw()
-    }, { control: raw.control, fade: raw.fade })
-    this.slots.push({ stop: wrapped, when, until, channel, instrument, note })
+    }, {
+      control: raw.control,
+      fade: raw.fade,
+      onEnded: raw.onEnded,
+      cutAt: raw.cutAt && ((at: number) => {
+        if (!gone) raw.cutAt?.(at)
+      }),
+    })
+    const tracked = typeof raw.onEnded === 'function'
+    raw.onEnded?.(remove)
+    this.slots.push({ stop: wrapped, when, until, channel, instrument, note, tracked })
   }
 
-  // cutOverlapping stops an earlier voice of this pitch only when the new
+  // cutOverlapping ends an earlier voice of this pitch only when the new
   // note would sound at the same time. A later note that is merely inside
   // the lookahead must not cancel one that has not started yet.
+  // Notes are scheduled ahead, so the earlier voice is cut at the new
+  // note's start, not now: it keeps its attack and body until then. Only
+  // a voice that starts at or after the new note (a same-tick duplicate)
+  // is cancelled outright.
   private cutOverlapping(instrument: number, note: number, when: number, until: number): void {
     const hit = this.slots.filter((slot) => slot.instrument === instrument && slot.note === note && when < slot.until && slot.when < until)
-    for (const slot of hit) slot.stop()
+    for (const slot of hit) {
+      if (slot.stop.cutAt && when > slot.when + 0.001) slot.stop.cutAt(when)
+      else slot.stop()
+    }
   }
 
   private stopPitch(instrument: number, note: number): void {
@@ -132,6 +168,7 @@ export class SoundPlayer {
   }
 
   private playNote(ev: SoundEvent, delaySeconds: number): void {
+    this.prune(this.now())
     if (this.over(ev, delaySeconds)) return
     const when = this.when(ev, delaySeconds)
     const until = when + Math.max(0, ev.duration)
@@ -150,10 +187,16 @@ export class SoundPlayer {
   }
 
   private playDrum(ev: SoundEvent, delaySeconds: number): void {
-    if (this.transport.intended(ev.at, delaySeconds, this.now()) < this.now() - LATE_DRUM) return
+    const now = this.now()
+    this.prune(now)
+    if (this.transport.intended(ev.at, delaySeconds, now) < now - LATE_DRUM) return
     const when = this.when(ev, delaySeconds)
     const stop = this.out.playDrum(ev.drum, ev.velocity, when, ev.gain ?? 1)
-    this.drums.push(stop)
+    const entry: DrumSlot = { stop, when, tracked: typeof stop.onEnded === 'function' }
+    stop.onEnded?.(() => {
+      this.drums = this.drums.filter((drum) => drum !== entry)
+    })
+    this.drums.push(entry)
   }
 
   private one(ev: SoundEvent): void {
@@ -164,6 +207,7 @@ export class SoundPlayer {
         this.playNote(ev, ev.delay ?? 0)
         return
       case 'start-note': {
+        this.prune(this.now())
         const when = this.when(ev, 0)
         const until = when + 3600
         this.cutOverlapping(ev.instrument, ev.note, when, until)
@@ -198,6 +242,7 @@ export class SoundPlayer {
         else this.out.preloadInstrument?.(ev.instrument)
         return
       case 'control': {
+        this.prune(this.now())
         const when = this.when(ev, ev.delay ?? 0)
         const cc = ev.instrument
         const value = ev.detune ?? 0
@@ -267,6 +312,7 @@ export function silenceSounds(): void {
   shared = null
   master = null
   masterCtx = null
+  vibVoices = []
   const ctx = audio
   audio = null
   if (ctx && ctx.state !== 'closed') void ctx.close()
@@ -578,6 +624,7 @@ function shapeVoice(ctx: AudioContext, source: AudioBufferSourceNode | Oscillato
     lfo.start(when)
     lfo.stop(plan.sourceStop)
   }
+  source.start(when)
   if (until != null) {
     try {
       source.stop(plan.sourceStop)
@@ -588,8 +635,44 @@ function shapeVoice(ctx: AudioContext, source: AudioBufferSourceNode | Oscillato
   return { source, env, expr, depth, lfo, vib, when, stopAt: plan.sourceStop, perf }
 }
 
+function safeDisconnect(node: { disconnect?: () => void } | null | undefined): void {
+  if (!node || typeof node.disconnect !== 'function') return
+  try {
+    node.disconnect()
+  } catch {
+    // already disconnected
+  }
+}
+
+function disconnectVoice(shaped: Shaped): void {
+  safeDisconnect(shaped.source)
+  safeDisconnect(shaped.env)
+  if (shaped.expr !== shaped.env) safeDisconnect(shaped.expr)
+  safeDisconnect(shaped.depth)
+  safeDisconnect(shaped.lfo)
+}
+
 function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopFn {
   let done = false
+  let cleaned = false
+  const endListeners: Array<() => void> = []
+
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    done = true
+    if (shaped.vib) vibVoices = vibVoices.filter((voice) => voice !== shaped.vib)
+    disconnectVoice(shaped)
+    for (const cb of endListeners.splice(0)) cb()
+  }
+
+  if (typeof shaped.source.addEventListener === 'function') {
+    shaped.source.addEventListener('ended', cleanup, { once: true })
+  }
+
+  // A cut scheduled for a later time. An immediate stop still overrides it.
+  let cutFrom: number | null = null
+
   const finish = (seconds: number) => {
     if (done) return
     done = true
@@ -598,7 +681,11 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
     let end = t
     try {
       if (audible) end = rampToSilence(shaped.env.gain, t, seconds)
-      else {
+      else if (cutFrom != null && cutFrom > t) {
+        // Drop the fade planned for the later cut, keep what came before.
+        shaped.env.gain.cancelScheduledValues(cutFrom)
+        shaped.env.gain.setValueAtTime(0, t)
+      } else {
         shaped.env.gain.cancelScheduledValues(t)
         shaped.env.gain.setValueAtTime(0, t)
       }
@@ -606,8 +693,7 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
       // the node is already gone
     }
     if (shaped.vib) vibVoices = vibVoices.filter((voice) => voice !== shaped.vib)
-    if (!audible) return
-    const stopAt = end + CLICK_FREE
+    const stopAt = audible ? end + CLICK_FREE : t
     try {
       shaped.source.stop(stopAt)
     } catch {
@@ -620,6 +706,7 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
         // the lfo already stops after the release
       }
     }
+    if (!audible) cleanup()
   }
   const stop = (() => {
     finish(CLICK_FREE)
@@ -642,17 +729,61 @@ function voiceHandle(ctx: AudioContext, shaped: Shaped, started: boolean): StopF
       shaped.vib.depth.gain.setTargetAtTime(vibratoAmount(shaped.vib), when, 0.03)
     }
   }
+  stop.cutAt = (at: number) => {
+    if (done || cleaned) return
+    const t = ctx.currentTime
+    const cut = Math.max(t, at)
+    // At or before this voice's own start there is nothing to keep.
+    if (cut <= shaped.when + 0.001) {
+      finish(CLICK_FREE)
+      return
+    }
+    if (cutFrom != null && cutFrom <= cut) return
+    cutFrom = cut
+    try {
+      const param = shaped.env.gain
+      // Hold the level the envelope has at the cut, then fade. Events
+      // before the cut (attack, decay, the note's own release) stay.
+      if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(cut)
+      else {
+        param.cancelScheduledValues(cut)
+        param.setValueAtTime(param.value, cut)
+      }
+      param.linearRampToValueAtTime(0, cut + CLICK_FREE)
+    } catch {
+      // the node is already gone
+    }
+    // The release plan already scheduled a stop; a source can be stopped
+    // only once, so this earlier stop applies only when none was set.
+    const stopAt = cut + 2 * CLICK_FREE
+    try {
+      shaped.source.stop(stopAt)
+    } catch {
+      // stop was already scheduled after the release ramp
+    }
+    if (shaped.lfo) {
+      try {
+        shaped.lfo.stop(stopAt)
+      } catch {
+        // the lfo already stops after the release
+      }
+    }
+  }
+  stop.onEnded = (cb: () => void) => {
+    if (cleaned) cb()
+    else endListeners.push(cb)
+  }
   void started
   return stop
 }
 
 type Pooled = { program: number; when: number; until: number; handle: StopFn }
 
-export function outputForContext(ctx: AudioContext): SoundOutput {
-  return webAudioOutput(ctx)
+export function outputForContext(ctx: AudioContext, library?: SampleLibrary): SoundOutput {
+  return webAudioOutput(ctx, library)
 }
 
-function webAudioOutput(ctx: AudioContext | null): SoundOutput {
+function webAudioOutput(ctx: AudioContext | null, library?: SampleLibrary): SoundOutput {
   const pool: Pooled[] = []
   const admit = (program: number, when: number, until: number, handle: StopFn) => {
     const now = ctx ? ctx.currentTime : when
@@ -669,11 +800,15 @@ function webAudioOutput(ctx: AudioContext | null): SoundOutput {
     }
     pool.push({ program, when, until, handle })
     const inner = handle
-    const wrapped: StopFn = Object.assign(() => {
+    const removeFromPool = () => {
       const at = pool.findIndex((voice) => voice.handle === wrapped)
       if (at >= 0) pool.splice(at, 1)
+    }
+    const wrapped: StopFn = Object.assign(() => {
+      removeFromPool()
       inner()
-    }, { control: inner.control, fade: inner.fade })
+    }, { control: inner.control, fade: inner.fade, onEnded: inner.onEnded, cutAt: inner.cutAt })
+    inner.onEnded?.(removeFromPool)
     pool[pool.length - 1].handle = wrapped
     return wrapped
   }
@@ -688,7 +823,6 @@ function webAudioOutput(ctx: AudioContext | null): SoundOutput {
       osc.type = waveFor(instrument)
       osc.frequency.setValueAtTime(440 * 2 ** ((note - 69) / 12), when)
       const shaped = shapeVoice(ctx, osc, when, sched?.until, instrument, velocity, sched?.detune ?? 0, sched?.mod ?? 0, sched?.gain ?? 1, perfLoop, undefined, undefined)
-      osc.start(when)
       return voiceHandle(ctx, shaped, true)
     },
     playDrum(drum, velocity, when, gain) {
@@ -740,7 +874,7 @@ function webAudioOutput(ctx: AudioContext | null): SoundOutput {
 
   const sampleOut = createSampleOutput({
     synth: output,
-    library: browserLibrary(),
+    library: library ?? browserLibrary(),
     startSample(bank, program, note, velocity, sched) {
       return startSampleNote(ctx, bank, program, note, velocity, sched)
     },
@@ -818,16 +952,7 @@ function playSample(ctx: AudioContext, region: SampleRegion, program: number, no
     region.mods,
     buffer.duration,
   )
-  // Drums and unlooped ringing notes use the sample's own length. shapeVoice
-  // already scheduled the source stop from the release plan.
-  if (drum) {
-    try {
-      src.stop(when + buffer.duration)
-    } catch {
-      // stop was already set
-    }
-  }
-  src.start(when)
+  // shapeVoice already started src and scheduled its stop from the release plan.
   return voiceHandle(ctx, shaped, true)
 }
 

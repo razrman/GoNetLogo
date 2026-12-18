@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { performanceFor, type Performance } from './soundfont.ts'
+import { performanceFor, type Performance, type SampleBank, type SampleLibrary } from './soundfont.ts'
 import { bindSoundReset, outputForContext, setSharedSoundPlayer, silenceSounds, SoundPlayer, stopTime as scheduledStop, waveFor, writeHallImpulse, type SoundEvent, type SoundOutput } from './sound.ts'
 
 function harness() {
@@ -307,6 +307,7 @@ test('the audio graph starts and stops on the context clock and fades after note
   assert.ok(stopAt > 5.4)
   assert.ok(stopAt - 5.4 <= 0.25)
   assert.ok(fake.calls.some((line) => /lin 0 @/.test(line) && Number(line.split('@')[1]) > 5.4))
+  fake.ctx.currentTime = 5.1
   stop()
   assert.equal(fake.calls.filter((line) => line.includes('disconnect')).length, 0)
 })
@@ -421,8 +422,17 @@ test('stopTime agrees with the performance helper', () => {
 })
 
 type Ev = { t: number; v: number; kind: 'set' | 'lin' | 'hold' }
-type GainRec = { gain: { events: Ev[] } }
-type Rec = { calls: string[]; ctx: AudioContext; gains: GainRec[] }
+type GainRec = { id: string; gain: { events: Ev[] }; disconnected: boolean }
+type SourceRec = {
+  kind: 'osc' | 'buffer'
+  started: boolean
+  stopped: boolean
+  disconnected: boolean
+  startAt: number | null
+  stopAt: number | null
+  end(): void
+}
+type Rec = { calls: string[]; ctx: AudioContext; gains: GainRec[]; sources: SourceRec[]; endAll(): void }
 
 function gainJumps(events: Ev[]): boolean {
   const sorted = [...events].sort((a, b) => a.t - b.t || (a.kind === 'lin' ? 1 : 0))
@@ -443,6 +453,7 @@ function gainJumps(events: Ev[]): boolean {
 function fakeAudio(): Rec {
   const calls: string[] = []
   const gains: GainRec[] = []
+  const sources: SourceRec[] = []
   let currentTime = 0
   const param = (name: string) => {
     const events: Ev[] = []
@@ -506,12 +517,50 @@ function fakeAudio(): Rec {
     const node = {
       id: label + ++ids,
       gain: param(label),
+      disconnected: false,
       connect: connect(label),
       disconnect() {
+        node.disconnected = true
         calls.push(`${label} disconnect`)
       },
     }
     return node
+  }
+  const makeSource = (kind: 'osc' | 'buffer') => {
+    const listeners: Array<() => void> = []
+    const rec: SourceRec = {
+      kind,
+      started: false,
+      stopped: false,
+      disconnected: false,
+      startAt: null,
+      stopAt: null,
+      end() {
+        for (const cb of listeners.splice(0)) cb()
+      },
+    }
+    sources.push(rec)
+    return {
+      rec,
+      addEventListener(type: string, cb: () => void) {
+        if (type === 'ended') listeners.push(cb)
+      },
+      start(when?: number) {
+        rec.started = true
+        rec.startAt = when ?? 0
+        calls.push(`source start ${when}`)
+      },
+      stop(when?: number) {
+        if (!rec.started) throw new Error('InvalidStateError: cannot call stop before start')
+        rec.stopped = true
+        rec.stopAt = when ?? 0
+        calls.push(`source stop ${when}`)
+      },
+      disconnect() {
+        rec.disconnected = true
+        calls.push('source disconnect')
+      },
+    }
   }
   const ctx = {
     state: 'running',
@@ -533,21 +582,17 @@ function fakeAudio(): Rec {
     },
     createOscillator() {
       calls.push('make osc')
+      const s = makeSource('osc')
       return {
         id: 'source',
         type: 'sine',
         frequency: param('freq'),
         detune: param('detune'),
         connect: connect('source'),
-        start(when?: number) {
-          calls.push(`source start ${when}`)
-        },
-        stop(when?: number) {
-          if (this.stopped) throw new Error('already stopped')
-          this.stopped = true
-          calls.push(`source stop ${when}`)
-        },
-        stopped: false,
+        addEventListener: s.addEventListener,
+        start: s.start,
+        stop: s.stop,
+        disconnect: s.disconnect,
       }
     },
     createBuffer(channels: number, length: number, rate: number) {
@@ -570,6 +615,7 @@ function fakeAudio(): Rec {
       }
     },
     createBufferSource() {
+      const s = makeSource('buffer')
       return {
         id: 'source',
         buffer: null,
@@ -579,17 +625,239 @@ function fakeAudio(): Rec {
         loopEnd: 0,
         detune: param('detune'),
         connect: connect('source'),
-        start(when?: number) {
-          calls.push(`source start ${when}`)
-        },
-        stop(when?: number) {
-          if (this.stopped) throw new Error('already stopped')
-          this.stopped = true
-          calls.push(`source stop ${when}`)
-        },
-        stopped: false,
+        addEventListener: s.addEventListener,
+        start: s.start,
+        stop: s.stop,
+        disconnect: s.disconnect,
       }
     },
   }
-  return { calls, gains, ctx: ctx as unknown as AudioContext }
+  return {
+    calls,
+    gains,
+    sources,
+    endAll() {
+      for (const s of sources) s.end()
+    },
+    ctx: ctx as unknown as AudioContext,
+  }
 }
+
+function sampleLibrary(bank: SampleBank, drumBank?: SampleBank): SampleLibrary {
+  return {
+    readyInstrument: () => bank,
+    loadInstrument: () => Promise.resolve(bank),
+    readyDrums: () => drumBank ?? null,
+    loadDrums: () => Promise.resolve(drumBank ?? null),
+  }
+}
+
+test('source.start is called before source.stop for synth, looped samples, and drum samples', () => {
+  const fake = fakeAudio()
+  const loopedBank: SampleBank = {
+    kind: 1,
+    regions: [{
+      lo: 0,
+      hi: 127,
+      root: 60,
+      tune: 0,
+      scale: 100,
+      gain: 1,
+      loopStart: 0.1,
+      loopEnd: 0.9,
+      audio: new Uint8Array(),
+      buffer: { duration: 2, length: 200, numberOfChannels: 1, sampleRate: 100, getChannelData: () => new Float32Array(200) } as unknown as AudioBuffer,
+    }],
+  }
+  const drumBank: SampleBank = {
+    kind: 1,
+    regions: [{
+      lo: 0,
+      hi: 127,
+      root: 38,
+      tune: 0,
+      scale: 100,
+      gain: 1,
+      loopStart: null,
+      loopEnd: null,
+      audio: new Uint8Array(),
+      buffer: { duration: 0.5, length: 50, numberOfChannels: 1, sampleRate: 100, getChannelData: () => new Float32Array(50) } as unknown as AudioBuffer,
+    }],
+  }
+
+  // Synth voice
+  const synthOut = outputForContext(fake.ctx)
+  synthOut.startNote(0, 60, 100, { when: 1, until: 1.5, gain: 1 })
+  // Looped FluidR3 sample voice
+  const sampleOut = outputForContext(fake.ctx, sampleLibrary(loopedBank, drumBank))
+  sampleOut.startNote(0, 60, 100, { when: 2, until: 2.5, gain: 1 })
+  // Drum sample voice
+  sampleOut.playDrum(38, 100, 3, 1)
+
+  assert.equal(fake.sources.length, 3)
+  for (const s of fake.sources) {
+    assert.equal(s.started, true)
+    assert.equal(s.stopped, true)
+    assert.ok(s.startAt != null && s.stopAt != null && s.stopAt > s.startAt)
+  }
+  // Verify call ordering: every start precedes its matching stop
+  const seq = fake.calls.filter((line) => line.startsWith('source start') || line.startsWith('source stop'))
+  assert.equal(seq.length, 6)
+  for (let i = 0; i < seq.length; i += 2) {
+    assert.ok(seq[i].startsWith('source start'), seq[i])
+    assert.ok(seq[i + 1].startsWith('source stop'), seq[i + 1])
+  }
+})
+
+test('voice nodes disconnect on ended for melodic vibrato voices and drums', () => {
+  const fake = fakeAudio()
+  const out = outputForContext(fake.ctx)
+  // Violin (program 40) creates source, env, expr, lfo, and depth
+  out.startNote(40, 60, 100, { when: 1, until: 2, gain: 1 })
+  // shapeVoice creates env (0) and expr (1), then busFor creates master input/dry/wet (2,3,4), then depth (5)
+  const voiceGains = [fake.gains[0], fake.gains[1], fake.gains[5]]
+  const masterGains = [fake.gains[2], fake.gains[3], fake.gains[4]]
+  assert.equal(fake.gains.length, 6)
+  assert.equal(fake.sources.length, 2) // source osc + lfo osc
+  assert.ok(voiceGains.every((g) => !g.disconnected))
+  assert.ok(fake.sources.every((s) => !s.disconnected))
+
+  // Trigger ended on the main source
+  fake.sources[0].end()
+  assert.ok(voiceGains.every((g) => g.disconnected))
+  assert.ok(masterGains.every((g) => !g.disconnected))
+  assert.ok(fake.sources.every((s) => s.disconnected))
+
+  // Synth drum also disconnects its nodes on ended
+  const beforeSources = fake.sources.length
+  const beforeGains = fake.gains.length
+  out.playDrum(36, 100, 3, 1)
+  assert.equal(fake.sources.length, beforeSources + 1)
+  assert.equal(fake.gains.length, beforeGains + 1)
+  assert.equal(fake.sources[beforeSources].disconnected, false)
+  assert.equal(fake.gains[beforeGains].disconnected, false)
+  fake.sources[beforeSources].end()
+  assert.equal(fake.sources[beforeSources].disconnected, true)
+  assert.equal(fake.gains[beforeGains].disconnected, true)
+})
+
+test('finished voices are pruned from vibVoices, slots, and drums', () => {
+  const fake = fakeAudio()
+  const out = outputForContext(fake.ctx)
+  const player = new SoundPlayer(out, () => fake.ctx.currentTime)
+  // Start a violin note (adds to vibVoices and slots) and a drum (adds to drums)
+  player.handle([
+    note('play-note', { instrument: 40, note: 60, velocity: 100, duration: 1, channel: 0 }),
+    note('play-drum', { drum: 36, velocity: 100 }),
+  ])
+
+  // End all voices naturally
+  fake.endAll()
+  const callsAfterEnd = fake.calls.length
+
+  // setVibrato should not touch the ended violin's depth gain
+  out.setVibrato?.(true, 100)
+  const vibTargets = fake.calls.slice(callsAfterEnd).filter((line) => line.includes('target'))
+  assert.equal(vibTargets.length, 0)
+
+  // control should not touch the ended slot
+  player.handle([note('control', { instrument: 7, detune: 0.5, channel: 0 })])
+  const exprSets = fake.calls.slice(callsAfterEnd).filter((line) => line.includes('expr set'))
+  assert.equal(exprSets.length, 0)
+
+  // silence should not re-stop the already-ended slot or drum
+  player.silence()
+  const extraStops = fake.calls.slice(callsAfterEnd).filter((line) => line.startsWith('source stop'))
+  assert.equal(extraStops.length, 0)
+
+  // Also verify time-based pruning for a custom SoundOutput without onEnded
+  const { player: mockPlayer, log, setNow } = harness()
+  mockPlayer.handle([
+    note('play-note-expressive', { duration: 0.5, channel: 2 }),
+    note('play-drum', { drum: 38, velocity: 90 }),
+  ])
+  setNow(13)
+  mockPlayer.handle([note('control', { instrument: 128, detune: 40, channel: 2 })])
+  assert.equal(log.some((line) => line.startsWith('cc ')), false)
+  mockPlayer.silence()
+  assert.equal(log.some((line) => line.startsWith('stop')), false)
+})
+
+test('cancelling an unstarted future look-ahead note stops source and lfo and disconnects nodes', () => {
+  const fake = fakeAudio()
+  fake.ctx.currentTime = 0
+  const out = outputForContext(fake.ctx)
+  // Violin (program 40) scheduled 5s in the future
+  const stop = out.startNote(40, 60, 100, { when: 5, until: 6, gain: 1 })
+  const voiceGains = [fake.gains[0], fake.gains[1], fake.gains[5]]
+  const masterGains = [fake.gains[2], fake.gains[3], fake.gains[4]]
+  assert.equal(fake.sources.length, 2) // source + lfo
+  assert.ok(voiceGains.every((g) => !g.disconnected))
+
+  // Cancel before it starts (currentTime 0 < when 5)
+  stop()
+  assert.equal(fake.sources[0].stopAt, 0)
+  assert.equal(fake.sources[1].stopAt, 0)
+  assert.ok(fake.sources.every((s) => s.disconnected))
+  assert.ok(voiceGains.every((g) => g.disconnected))
+  assert.ok(masterGains.every((g) => !g.disconnected))
+
+  // And vibVoices was pruned so setVibrato doesn't touch it
+  const callsAfterCancel = fake.calls.length
+  out.setVibrato?.(true, 100)
+  assert.equal(fake.calls.slice(callsAfterCancel).filter((line) => line.includes('target')).length, 0)
+})
+
+function envEventsBefore(events: Ev[], at: number): Ev[] {
+  return events.filter((event) => event.t < at - 1e-9)
+}
+
+test('a same-pitch retrigger inside the lookahead cuts the earlier note at the new start, not now', () => {
+  const fake = fakeAudio()
+  fake.ctx.currentTime = 0
+  const out = outputForContext(fake.ctx)
+  const player = new SoundPlayer(out, () => fake.ctx.currentTime)
+  // Both notes are scheduled ahead: note 1 at 0.25, the repeat at 0.50.
+  player.handle([note('play-note-expressive', { delay: 0.25, duration: 0.5, note: 60 })])
+  const first = fake.gains[0].gain
+  const planned = first.events.map((event) => ({ ...event }))
+  player.handle([note('play-note-expressive', { delay: 0.5, duration: 0.3, note: 60 })])
+
+  // Note 1 was not killed: its envelope before 0.50 is exactly as planned.
+  assert.deepEqual(envEventsBefore(first.events, 0.5), envEventsBefore(planned, 0.5))
+  assert.ok(envEventsBefore(planned, 0.5).some((event) => event.v > 0.05))
+  // It is held at 0.50 and fades to zero right after.
+  const hold = first.events.find((event) => event.kind === 'hold' && Math.abs(event.t - 0.5) < 1e-9)
+  assert.ok(hold, JSON.stringify(first.events))
+  assert.ok(hold.v > 0.05)
+  const fade = first.events.find((event) => event.kind === 'lin' && event.v === 0 && event.t > 0.5 && event.t <= 0.5 + 0.02)
+  assert.ok(fade, JSON.stringify(first.events))
+  assert.equal(gainJumps(first.events), false)
+  assert.equal(fake.sources[0].disconnected, false)
+  // The repeat itself is untouched (program 56 also starts a vibrato LFO per note).
+  const repeat = fake.sources.filter((s) => s.startAt === 0.5)
+  assert.equal(repeat.length, 2)
+  assert.ok(repeat.every((s) => !s.disconnected))
+
+  // An explicit stop still cancels an unstarted future note right away.
+  player.silence()
+  assert.ok(repeat.every((s) => s.disconnected))
+  // The repeat's envelope is silenced from now, not from its later start.
+  const second = fake.gains[6].gain
+  assert.ok(second.events.some((event) => event.kind === 'set' && event.v === 0 && event.t === 0))
+})
+
+test('a same-tick duplicate of an unstarted note is still cancelled immediately', () => {
+  const fake = fakeAudio()
+  fake.ctx.currentTime = 0
+  const out = outputForContext(fake.ctx)
+  const player = new SoundPlayer(out, () => fake.ctx.currentTime)
+  player.handle([
+    note('play-note-expressive', { delay: 0.5, duration: 0.3, note: 60 }),
+    note('play-note-expressive', { delay: 0.5, duration: 0.3, note: 60 }),
+  ])
+  // Each note is a source plus its vibrato LFO.
+  assert.equal(fake.sources.length, 4)
+  assert.ok(fake.sources.slice(0, 2).every((s) => s.disconnected))
+  assert.ok(fake.sources.slice(2).every((s) => !s.disconnected))
+})
