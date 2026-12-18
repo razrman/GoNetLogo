@@ -118,8 +118,12 @@ to go
       set playing? true
       set clock-mark timer
     ] [
-      let dt timer - clock-mark
-      set clock-mark timer
+      ;; Read timer once. Reading it twice dropped the time between the
+      ;; two reads on every tick, so song-time slowly fell behind the
+      ;; server clock that stamps each sound event.
+      let now-t timer
+      let dt now-t - clock-mark
+      set clock-mark now-t
       if dt < 0 [ set dt 0 ]
       set song-time song-time + dt * tempo
     ]
@@ -192,7 +196,7 @@ end
 ;; Wall-clock seconds of music scheduled ahead of the playhead.
 ;; The audio clock, not a timer, starts each note.
 to-report play-horizon
-  report 0.75
+  report 1.5
 end
 
 to remember-schedule
@@ -1092,7 +1096,7 @@ Notes come back as `[start-seconds duration pitch velocity track channel]`, sort
 
 The roll keeps a turtle only for a note that is inside the look-ahead window. The turtle's pen draws a bar whose length is the note's duration and whose width stays about one key. When the note has passed the keyboard, the turtle dies. A long roll with thousands of notes does not create thousands of turtles.
 
-Playback follows the clock. `go` adds the time since the previous tick, scaled by the tempo slider, and schedules the next 0.75 seconds of notes with `sound:play-note-expressive` and `sound:play-drum-later`. The browser starts each note on the audio clock, so a late frame does not bunch them. Channel 9 drums use the same delay as pitched notes. Sustain and sostenuto are already in the note lengths. Pitch bend, the mod wheel, and volume ride along as timed controls. Pausing silences what was scheduled and plays it again from the current song time. Changing tempo, volume, or an instrument does the same.
+Playback follows the clock. `go` adds the time since the previous tick, scaled by the tempo slider, and schedules the next 1.5 seconds of notes with `sound:play-note-expressive` and `sound:play-drum-later`. The browser starts each note on the audio clock, so a late frame does not bunch them. Channel 9 drums use the same delay as pitched notes. Sustain and sostenuto are already in the note lengths. Pitch bend, the mod wheel, and volume ride along as timed controls. Pausing silences what was scheduled and plays it again from the current song time. Changing tempo, volume, or an instrument does the same.
 
 Loading a song preloads the soundfont banks it uses, including the drum kit, so the first notes are samples rather than the oscillator. Reverb is a hall on the shared output. The switch turns it off (fully dry) and the level slider sets the wet mix. Both are sent with `sound:set-reverb` when they change. Vibrato scales each voice's LFO. Depth 50 keeps the soundfont's own depth, 0 removes it, and 100 doubles it. Off means no LFO at all. The mod wheel still adds vibrato while the switch is on. `sound:set-vibrato` sends the change, including to notes that are already sounding.
 

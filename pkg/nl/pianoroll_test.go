@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The fixture is built in the test. It is not a file from the MIDI bucket.
@@ -293,7 +294,7 @@ func TestPianorollFolderSwitch(t *testing.T) {
 }
 
 func TestPianorollSchedulesAheadWithoutDoubling(t *testing.T) {
-	// 120 bpm. Notes at 0, 0.4s, and 2s. A drum on channel 9 at 0.5s.
+	// 120 bpm. Notes at 0, 0.4s, and 1.2s. A drum on channel 9 at 0.5s.
 	// Sustain on this track should mark the summary.
 	body := midiFile(0, 480, midiTrack(
 		midiEv{0, []byte{0xB0, 64, 127}},
@@ -384,7 +385,8 @@ func TestPianorollSchedulesAheadWithoutDoubling(t *testing.T) {
 			drumDelay = ev.Delay
 		}
 	}
-	if early < 2 || late != 0 {
+	// The 1.5s audio buffer reaches the note at 1.2s on the first go.
+	if early < 2 || late != 1 {
 		t.Fatalf("horizon early %v late %v events %+v", early, late, vm.SoundsSince(seq))
 	}
 	if !sawDrum || drumDelay < 0.2 {
@@ -395,7 +397,7 @@ func TestPianorollSchedulesAheadWithoutDoubling(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range vm.SoundsSince(seq) {
-		if ev.Kind == "play-note-expressive" && (ev.Note == 60 || ev.Note == 64) {
+		if ev.Kind == "play-note-expressive" && (ev.Note == 60 || ev.Note == 64 || ev.Note == 67) {
 			t.Fatalf("note emitted twice: %+v", ev)
 		}
 	}
@@ -793,4 +795,92 @@ func midiVLQ(n int) []byte {
 		buf[i] = byte(n&0x7F) | 0x80
 	}
 	return append([]byte{}, buf[i:]...)
+}
+
+func TestPianorollV2AudioBufferAndSingleTimerRead(t *testing.T) {
+	// 120 bpm. Notes at 0 and 1.2s. With the old 0.75s audio buffer the
+	// second note was not scheduled on the first go; with 1.5s it is.
+	body := midiFile(0, 480, midiTrack(
+		midiEv{0, []byte{0x90, 60, 100}},
+		midiEv{96, []byte{0x80, 60, 0}},
+		midiEv{1056, []byte{0x90, 67, 80}},
+		midiEv{96, []byte{0x80, 67, 0}},
+		midiEv{4800, []byte{0xFF, 0x2F, 0x00}},
+	))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/assets/midi/foxtrot/manifest.json":
+			_, _ = w.Write([]byte(`{"files":["buffer.mid"]}`))
+		case "/assets/midi/foxtrot/buffer.mid":
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GONETLOGO_MIDI_BASE", srv.URL+"/assets/")
+	t.Setenv("VITE_MIDI_BASE", "")
+	t.Setenv("GONETLOGO_MIDI_ALLOWED_HOSTS", "")
+	model := loadModel(t, "gnl/PianorollV2.nlogox")
+	vm, err := model.NewVM(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.Call("setup"); err != nil {
+		t.Fatalf("setup: %v\n%s", err, vm.Output())
+	}
+	if got := strings.TrimSpace(mustEval(t, vm, "play-horizon")); got != "1.5" {
+		t.Fatalf("play-horizon %s, want 1.5", got)
+	}
+	if _, err := vm.Call("load-path", Str(srv.URL+"/assets/midi/foxtrot/buffer.mid")); err != nil {
+		t.Fatalf("load: %v\n%s", err, vm.Output())
+	}
+	seq := vm.SoundSeq()
+	if _, err := vm.Call("go"); err != nil {
+		t.Fatalf("go: %v\n%s", err, vm.Output())
+	}
+	var sawLater bool
+	for _, ev := range vm.SoundsSince(seq) {
+		if ev.Kind == "play-note-expressive" && ev.Note == 67 {
+			sawLater = true
+			if math.Abs(ev.Delay-1.2) > 0.05 {
+				t.Fatalf("note at 1.2s scheduled with delay %.3f", ev.Delay)
+			}
+		}
+	}
+	if !sawLater {
+		t.Fatalf("note at 1.2s not scheduled within the 1.5s audio buffer: %+v", vm.SoundsSince(seq))
+	}
+
+	// song-time must follow the wall clock: each go reads timer once, so
+	// no slice of time is dropped between computing dt and moving the mark.
+	for i := 0; i < 20; i++ {
+		time.Sleep(5 * time.Millisecond)
+		if _, err := vm.Call("go"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	song, err := strconv.ParseFloat(strings.TrimSpace(mustEval(t, vm, "song-time")), 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark, err := strconv.ParseFloat(strings.TrimSpace(mustEval(t, vm, "clock-mark")), 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The mark is the timer value read by the latest go. With tempo 1,
+	// song-time advances exactly as the mark does, so the gap between
+	// them stays constant across ticks unless time is dropped.
+	gap0 := mark - song
+	for i := 0; i < 20; i++ {
+		time.Sleep(5 * time.Millisecond)
+		if _, err := vm.Call("go"); err != nil {
+			t.Fatal(err)
+		}
+		song, _ = strconv.ParseFloat(strings.TrimSpace(mustEval(t, vm, "song-time")), 64)
+		mark, _ = strconv.ParseFloat(strings.TrimSpace(mustEval(t, vm, "clock-mark")), 64)
+		if math.Abs((mark-song)-gap0) > 1e-6 {
+			t.Fatalf("song-time drifted from the clock: gap %.9f, want %.9f", mark-song, gap0)
+		}
+	}
 }
